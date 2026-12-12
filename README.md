@@ -1,3 +1,11 @@
+> [!IMPORTANT]
+> このプロジェクトのコードは [TAKT](https://github.com/nrslib/takt) を使用して 100% 生成 AI が書いています。
+> 
+> <p align="center">
+>   <img src="https://raw.githubusercontent.com/nejimakidoriiii/goda-migemo.nvim/refs/heads/asset/powered-by.svg" alt="powered by" height="60"><br>
+>   <a href="https://github.com/nrslib/takt"><img src="https://raw.githubusercontent.com/nejimakidoriiii/goda-migemo.nvim/refs/heads/asset/takt-logo.svg" alt="TAKT" height="80"></a>
+> </p>
+
 # goda-migemo.nvim
 
 Neovim で日本語入力に切り替えずに、ローマ字で日本語を検索できるプラグインです。たとえば `toukyou` と入力すると、Migemo 辞書を使って「東京」を探せます。
