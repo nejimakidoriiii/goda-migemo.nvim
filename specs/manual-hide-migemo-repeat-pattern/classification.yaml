@@ -1,0 +1,134 @@
+# output_dir: specs/manual-hide-migemo-repeat-pattern
+# true の対象だけを生成する。false の各セルに理由を付す。
+REQ-001:
+  text: 再検索時には長さにかかわらず Expanded を画面に表示しない
+  gherkin: true # 画面上の非表示を観察する
+  quint: true # 一致する検索式での再検索遷移後の表示を検査する
+  alloy: false # エンティティ間の構造制約ではない
+  lean: false # 任意長の一般証明を必要とする承認済み要求はない
+REQ-002:
+  text: 再検索時には ActualDirection を表示する
+  gherkin: true # 実際の方向の表示を観察する
+  quint: true # SeedDirection と RepeatKey から方向を決める
+  alloy: false # 構造制約ではなく操作ごとの方向計算である
+  lean: false # 一般証明の必要性が指定されていない
+REQ-003:
+  text: 再検索時には Original を表示する
+  gherkin: true # 変換前の入力の表示を観察する
+  quint: true # 記憶された入力と再検索表示の対応を検査する
+  alloy: false # 入力と表示の時系列上の対応であり構造制約ではない
+  lean: false # 一般証明の必要性が指定されていない
+REQ-004:
+  text: 再検索時には Original の長さにかかわらず表示のための追加入力を要求しない
+  gherkin: true # 長い入力でも入力待ちがないことを観察する
+  quint: true # 再検索遷移が表示のための待ち状態を作らない
+  alloy: false # 待ち状態に関する制約である
+  lean: false # 任意長の一般証明を必要とする決定はない
+REQ-005:
+  text: 再検索時の検索件数の通知は Settings に従って残す
+  gherkin: true # 設定ごとの件数通知を観察する
+  quint: true # 設定と結果から通知の有無を決める
+  alloy: false # 構造制約ではなく表示遷移である
+  lean: false # 一般証明の必要性が指定されていない
+REQ-006:
+  text: 再検索時の折り返し警告は Settings に従って残す
+  gherkin: true # 設定ごとの警告を観察する
+  quint: true # 折り返し結果と設定の組合せを検査する
+  alloy: false # 構造制約ではなく表示遷移である
+  lean: false # 一般証明の必要性が指定されていない
+REQ-007:
+  text: 再検索時の該当なしの通知は Settings に従って残す
+  gherkin: true # 設定ごとの該当なし通知を観察する
+  quint: true # 該当なし結果と設定の組合せを検査する
+  alloy: false # 構造制約ではなく表示遷移である
+  lean: false # 一般証明の必要性が指定されていない
+REQ-008:
+  text: 再検索時の Notice に Expanded を含めない
+  gherkin: true # 通知内容を観察する
+  quint: true # 通知の内容と検索式の非表示を検査する
+  alloy: false # 通知の構造的所有関係を指定していない
+  lean: false # 一般証明の必要性が指定されていない
+REQ-009:
+  text: 再検索の移動先は標準検索と一致する
+  gherkin: true # 同じ初期状態からの標準検索を比較対象にする
+  quint: false # 位置計算を独自モデルに置き換えず実エディタで比較する
+  alloy: false # 位置計算の結果であり構造制約ではない
+  lean: false # Neovim の検索実装の一般証明は要求されていない
+REQ-010:
+  text: ビジュアルモードでの再検索の選択範囲は標準検索と一致する
+  gherkin: true # 選択範囲を標準検索と比較する
+  quint: false # 選択範囲の計算は実エディタを比較対象にする
+  alloy: false # 検索操作の結果であり構造制約ではない
+  lean: false # 選択範囲計算の一般証明は要求されていない
+REQ-011:
+  text: オペレータ待機モードでの再検索の操作の適用範囲は標準検索と一致する
+  gherkin: true # 操作の適用範囲を標準検索と比較する
+  quint: false # オペレータの範囲計算は実エディタを比較対象にする
+  alloy: false # 適用範囲の結果であり構造制約ではない
+  lean: false # 適用範囲計算の一般証明は要求されていない
+REQ-012:
+  text: 再検索後の検索方向の状態は標準検索と一致する
+  gherkin: true # 検索方向の状態を標準検索と比較する
+  quint: false # ActualDirection の表示モデルと標準検索の方向状態を混同しない
+  alloy: false # 検索操作の結果であり構造制約ではない
+  lean: false # 標準検索との一般的な同値証明は要求されていない
+REQ-013:
+  text: 再検索後の検索レジスタは標準検索と一致する
+  gherkin: true # 検索レジスタを標準検索と比較する
+  quint: false # 検索副作用の完全な同値性は実エディタを比較対象にする
+  alloy: false # 検索操作の結果であり構造制約ではない
+  lean: false # 標準検索との一般的な同値証明は要求されていない
+REQ-014:
+  text: 再検索後の検索履歴は標準検索と一致する
+  gherkin: true # 検索履歴を標準検索と比較する
+  quint: false # 履歴更新の完全な同値性は実エディタを比較対象にする
+  alloy: false # 履歴の時系列上の結果であり構造制約ではない
+  lean: false # 標準検索との一般的な同値証明は要求されていない
+REQ-015:
+  text: CurrentPattern が直近の Expanded と別の式に変わった場合は再検索を通常動作に戻す
+  gherkin: true # 別の式による再検索を標準検索と比較する
+  quint: true # 不一致を再検索直前の条件として通常経路に分岐する
+  alloy: false # 経路選択の状態条件であり構造制約ではない
+  lean: false # 一般証明の必要性が指定されていない
+REQ-016:
+  text: CurrentPattern が直近の Expanded と別の式に変わった場合は古い Original を表示しない
+  gherkin: true # 不一致時に古い入力がないことを観察する
+  quint: true # 操作前の不一致と操作後の表示を対応付ける
+  alloy: false # 時系列上の入力の有効性であり構造制約ではない
+  lean: false # 一般証明の必要性が指定されていない
+REQ-017:
+  text: 対象のモードとキーに ExistingMapping がある場合は上書きしない
+  gherkin: true # 既存マッピングの保持と実行結果を観察する
+  quint: false # マッピングの定義と優先関係を実エディタで比較する
+  alloy: false # 新たな所有関係や多重度制約を導入しない
+  lean: false # 設定の一般証明は要求されていない
+REQ-018:
+  text: 今回の変更で利用者の既存の Settings を変更しない
+  gherkin: true # 設定値を変更前後で比較する
+  quint: false # モデル上の設定は入力であり実際の設定保持を代用しない
+  alloy: false # 構造制約ではない
+  lean: false # 設定の一般証明は要求されていない
+REQ-019:
+  text: 今回の変更で Migemo の変換規則を変更しない
+  gherkin: true # 変換結果を変更前と比較する
+  quint: false # 変換アルゴリズムは今回の状態モデルの対象外
+  alloy: false # 構造制約ではない
+  lean: false # 変換規則の一般証明は要求されていない
+REQ-020:
+  text: 今回の変更で検索条件を変更しない
+  gherkin: true # 同じ検索条件に対する結果を変更前と比較する
+  quint: false # 正規表現と設定の意味は実エディタで比較する
+  alloy: false # 構造制約ではない
+  lean: false # 検索条件の一般証明は要求されていない
+REQ-021:
+  text: 今回の変更でスラッシュと疑問符の確定処理の動作を変更しない
+  gherkin: true # 確定時の動作を変更前と比較する
+  quint: false # 確定処理の既存状態機械を今回のモデルに複製しない
+  alloy: false # 構造制約ではない
+  lean: false # 確定処理の一般証明は要求されていない
+REQ-022:
+  text: 今回の変更でジャンプ機能の動作を変更しない
+  gherkin: true # ジャンプの結果を変更前と比較する
+  quint: false # ジャンプの既存状態機械は今回のモデルの対象外
+  alloy: false # 候補構造を変更する要求ではない
+  lean: false # ジャンプの一般証明は要求されていない
