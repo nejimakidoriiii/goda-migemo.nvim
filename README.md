@@ -11,7 +11,12 @@
 Neovim で日本語入力に切り替えずに、ローマ字で日本語を検索できるプラグインです。たとえば `toukyou` と入力すると、Migemo 辞書を使って「東京」を探せます。
 
 - **検索**：`/toukyou` または `?toukyou` と入力して Enter を押します。`n` と `N` で検索を繰り返せます。
+
+  ![ローマ字で日本語を検索する操作例](https://raw.githubusercontent.com/nejimakidoriiii/goda-migemo.vim/refs/heads/asset/search.gif)
+
 - **ジャンプ**：`:GodaMigemoJump toukyou` を実行し、画面上の移動先に表示されたラベルのキーを押します。検索履歴は変わりません。
+
+  ![ラベルのキーを押して検索結果にジャンプする操作例](https://raw.githubusercontent.com/nejimakidoriiii/goda-migemo.vim/refs/heads/asset/jump.gif)
 
 ## セットアップ
 
