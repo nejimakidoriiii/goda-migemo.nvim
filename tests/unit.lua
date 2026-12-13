@@ -74,3 +74,36 @@ vim.fn["goda#request"] = function()
   return [[\(]]
 end
 assert(not pcall(rpc.pattern, "toukyou"), "a malformed Vim expression must not reach consumers")
+
+vim.fn["goda#request"] = function()
+  return "東京"
+end
+vim.keymap.set("x", "N", "<Esc>")
+vim.cmd.runtime("plugin/goda_migemo.lua")
+vim.api.nvim_buf_set_lines(0, 0, -1, false, { "開始", "東京", "東京" })
+vim.api.nvim_win_set_cursor(0, { 1, 0 })
+vim.api.nvim_feedkeys(vim.keycode("/toukyou<CR>"), "mx", false)
+local pattern = vim.fn.getreg("/")
+assert(vim.fn.maparg("N", "x") == "<Esc>", "existing visual mapping was replaced")
+local repeat_key = vim.fn.maparg("N", "n", false, true).callback
+local attach, detach, echo = vim.ui_attach, vim.ui_detach, vim.api.nvim_echo
+local handler, shown
+vim.ui_attach = function(_, _, callback) handler = callback end
+vim.ui_detach = function() handler = nil end
+vim.api.nvim_echo = function(chunks) shown = chunks[1][1] end
+
+assert(repeat_key() == "N" and handler, "the matching expression must use the repeat display and native key")
+assert(not handler("msg_show", "empty", {}), "unrelated messages must pass through")
+assert(handler("msg_show", "search_cmd", { { 0, "?" .. pattern } }), "expanded search prompt was not consumed")
+assert(handler("msg_show", "search_count", { { 0, "?" .. pattern .. " W [2/2]" } }), "count was not consumed")
+assert(vim.wait(1000, function() return shown ~= nil end) and not handler, "repeat did not finish and detach")
+assert(shown:find("?", 1, true), "missing backward direction")
+assert(shown:find("toukyou", 1, true), "missing original input")
+assert(shown:find("[2/2]", 1, true), "missing count")
+assert(shown:match("%f[%a]W%f[%A]"), "missing wrap warning")
+assert(not shown:find(pattern, 1, true), "expanded expression was displayed")
+
+shown = nil
+vim.fn.setreg("/", "別")
+assert(repeat_key() == "N" and not handler and not shown, "a different pattern must use only the native key")
+vim.ui_attach, vim.ui_detach, vim.api.nvim_echo = attach, detach, echo

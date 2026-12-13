@@ -245,7 +245,7 @@ end
 local function shows_no_match(display)
   display = display:lower()
   return display:find("not found", 1, true) ~= nil or display:find("no match", 1, true) ~= nil
-    or display:find("no occurrence", 1, true) ~= nil
+    or display:find("no occurrence", 1, true) ~= nil or display:find("without match", 1, true) ~= nil
 end
 
 local function screen_observer(width, height)
@@ -1400,6 +1400,698 @@ function tests.edited_search_line_changes_only_on_enter()
       end
     end
   end
+end
+
+local function compare_repeat_count_and_wrap_notices(prefix)
+  local pattern
+  for _, kind in ipairs({ "count", "wrap", "wrap_only" }) do
+    for _, repeat_key in ipairs({ "n", "N" }) do
+      for _, suppressed in ipairs({ false, true }) do
+        local function run(migemo)
+          local frames, redraw = screen_observer(80, 24)
+          local observed
+          with_editor(function(exec, channel, request)
+            request(channel, "nvim_ui_attach", 80, 24, { ext_linegrid = true })
+            if migemo then
+              exec([[
+                vim.opt.runtimepath:prepend(...)
+                vim.fn["goda#register"] = function() end
+                vim.fn["goda#request"] = function() return "東京" end
+                vim.cmd.runtime("plugin/goda_migemo.lua")
+              ]], root)
+            end
+            buffer(exec, { "東京", "東京", "東京", "開始", "東京", "東京", "東京" }, 4)
+            if migemo then
+              keys(exec, "/toukyou<CR>")
+              pattern = exec([[return vim.fn.getreg("/")]])
+            else
+              exec([[
+                vim.fn.setreg("/", ...)
+                vim.cmd("silent normal! /" .. "\r")
+              ]], pattern)
+            end
+            exec([[
+              local kind, key, suppressed = ...
+              vim.o.wrapscan = true
+              vim.o.shortmess = kind == "count" and (suppressed and "S" or "")
+                or kind == "wrap_only" and (suppressed and "sS" or "S") or (suppressed and "s" or "")
+              if kind ~= "count" then
+                vim.api.nvim_win_set_cursor(0, { key == "n" and 7 or 1, 0 })
+              end
+              vim.cmd("echo ''")
+            ]], kind, repeat_key, suppressed)
+            request(channel, "nvim_command", "redraw")
+            local first = #frames + 1
+            local row = kind ~= "count" and (repeat_key == "n" and 1 or 7)
+              or (repeat_key == "n" and 6 or 3)
+            request(channel, "nvim_input", prefix .. repeat_key)
+            assert(vim.wait(3000, function()
+              if migemo then
+                local prompt = repeat_key == "n" and "/toukyou" or "?toukyou"
+                local displayed = false
+                for i = first, #frames do
+                  displayed = displayed or frames[i]:find(prompt, 1, true) ~= nil
+                end
+                if not displayed then
+                  return false
+                end
+              end
+              if prefix == "d" then
+                return exec([[return vim.fn.getreg('"') ~= ""]]) and #frames >= first
+              end
+              return exec([[return vim.fn.line(".")]]) == row and #frames >= first
+            end), "repeat did not reach expected match")
+            observed = ""
+            for i = first, #frames do
+              local frame = frames[i]
+              local count = frame:match("%[[>%d?]+/[>%d?]+%]")
+              if kind == "wrap_only" then
+                assert(not count, "search count displayed despite shortmess=S")
+              end
+              if migemo then
+                local rows = vim.split(frame, "\n", { plain = true })
+                local output = table.concat(rows, " ", 8, 24)
+                assert(not output:find(pattern:sub(1, math.min(4, #pattern)), 1, true),
+                  kind .. " notice contains expanded expression")
+              end
+              if kind == "count" then
+                observed = count or observed
+              elseif frame:lower():find("search hit", 1, true) or frame:match("%sW%s+%[") then
+                observed = "wrap"
+              end
+            end
+          end, nil, redraw)
+          return observed
+        end
+        local actual = run(true)
+        local expected = run(false)
+        eq(not suppressed, expected ~= "", kind .. " native notice visibility")
+        eq(expected, actual, kind .. " notice " .. repeat_key .. " " .. tostring(suppressed))
+      end
+    end
+  end
+end
+
+function tests.repeat_count_and_wrap_notices_match_native()
+  compare_repeat_count_and_wrap_notices("")
+end
+
+function tests.repeat_visual_count_and_wrap_notices_match_native()
+  compare_repeat_count_and_wrap_notices("v")
+end
+
+function tests.repeat_operator_count_and_wrap_notices_match_native()
+  compare_repeat_count_and_wrap_notices("d")
+end
+
+local function observe_repeat_no_match(input, shortmess, wrapscan, native_pattern)
+  local frames, redraw = screen_observer(80, 24)
+  local pattern, observed
+  with_editor(function(exec, channel, request)
+    request(channel, "nvim_ui_attach", 80, 24, { ext_linegrid = true })
+    if not native_pattern then
+      exec([[
+        vim.opt.runtimepath:prepend(...)
+        vim.fn["goda#register"] = function() end
+        vim.fn["goda#request"] = function() return "東京" end
+        vim.cmd.runtime("plugin/goda_migemo.lua")
+      ]], root)
+    end
+    buffer(exec, { "東京", "開始", "東京" }, 2)
+    if native_pattern then
+      exec([[
+        vim.fn.setreg("/", ...)
+        vim.cmd("silent normal! /" .. "\r")
+      ]], native_pattern)
+    else
+      keys(exec, "/toukyou<CR>")
+    end
+    pattern = exec([[return vim.fn.getreg("/")]])
+    buffer(exec, { "候補なし" }, 1)
+    exec([[vim.o.shortmess, vim.o.wrapscan = ...; vim.cmd("echo ''")]], shortmess, wrapscan)
+    request(channel, "nvim_command", "redraw")
+    local first = #frames + 1
+    request(channel, "nvim_input", input)
+    observed = vim.wait(3000, function()
+      for i = first, #frames do
+        if shows_no_match(frames[i]) then
+          return true
+        end
+      end
+      return false
+    end)
+    if not native_pattern then
+      request(channel, "nvim_command", "redraw")
+      for i = first, #frames do
+        local text = table.concat(vim.split(frames[i], "\n", { plain = true }), " ", 2, 24)
+        assert(not text:find(pattern:sub(1, 4), 1, true), "no-match drawing contains expanded expression")
+      end
+    end
+  end, nil, redraw)
+  return observed, pattern
+end
+
+for _, prefix in ipairs({ "plain", "v", "d" }) do
+  tests["repeat_no_match_reports_without_expanded_expression_" .. prefix] = function()
+    for _, repeat_key in ipairs({ "n", "N" }) do
+      local input = (prefix == "plain" and "" or prefix) .. repeat_key
+      for _, shortmess in ipairs({ "", "sS" }) do
+        for _, wrapscan in ipairs({ false, true }) do
+          local actual, pattern = observe_repeat_no_match(input, shortmess, wrapscan)
+          local expected = observe_repeat_no_match(input, shortmess, wrapscan, pattern)
+          assert(expected, "standard search did not show no-match notice")
+          eq(expected, actual, "no-match notice visibility")
+        end
+      end
+    end
+  end
+end
+
+function tests.repeat_visual_no_match_replaces_previous_display()
+  local frames, redraw = screen_observer(80, 24)
+  with_editor(function(exec, channel, request)
+    request(channel, "nvim_ui_attach", 80, 24, { ext_linegrid = true })
+    enable(exec)
+    result(exec, "/toukyou<CR>", { "開始", "東京" }, 1)
+    buffer(exec, { "候補なし" }, 1)
+    request(channel, "nvim_input", "vn")
+    assert(vim.wait(3000, function()
+      return shows_no_match(frames[#frames] or "")
+    end), "visual repeat did not display the no-match notice")
+    eq("v", exec([[return vim.fn.mode()]]), "visual selection retained")
+    buffer(exec, { "候補なし", "東京" }, 1)
+    exec([[vim.o.shortmess = ""]])
+    request(channel, "nvim_input", "n")
+    assert(vim.wait(3000, function()
+      local frame = frames[#frames] or ""
+      return frame:find("[1/1]", 1, true) and not shows_no_match(frame)
+    end), "visual repeat did not replace the old notice with a count")
+  end, nil, redraw)
+end
+
+local function check_repeat_length(long_input, long_expression, direction, input)
+  local forward = (direction == "/") == (input:sub(-1) == "n")
+  local operator = input:sub(1, 1) == "d"
+  local frames, redraw = screen_observer(80, 24)
+  with_editor(function(exec, channel, request)
+    local marker = "MIGEMOEXPANSION"
+    local response = [[\%(東京]] .. string.rep([[\|]] .. marker .. "0123456789", long_expression and 90 or 1) .. [[\)]]
+    local word = string.rep("n", long_input and 200 or 10)
+    request(channel, "nvim_ui_attach", 80, 24, { ext_linegrid = true })
+    exec([[
+      local root, response, word = ...
+      vim.opt.runtimepath:prepend(root)
+      vim.fn["goda#register"] = function() end
+      vim.fn["goda#request"] = function(_, method, input)
+        assert(method == "query" and input == word)
+        return response
+      end
+      vim.o.more = true
+      vim.cmd.runtime("plugin/goda_migemo.lua")
+    ]], root, response, word)
+    buffer(exec, { "東京", "東京", "東京", "東京", "開始", "東京", "東京", "東京", "東京" }, 5)
+    request(channel, "nvim_input", direction .. word .. "<CR>")
+    local seed = direction == "/" and 6 or 4
+    assert(vim.wait(3000, function()
+      return #frames > 0 and frames[#frames]:find(direction .. word:sub(1, 10), 1, true)
+        and exec([[return vim.fn.line(".")]]) == seed
+    end), "initial search did not reach match")
+    eq(long_input, vim.fn.strdisplaywidth(word) > 80, "original exceeds screen width")
+    eq(long_expression, vim.fn.strdisplaywidth(response) > 80 * 24, "expression exceeds screen")
+    keys(exec, ":<Esc>")
+    exec([[vim.cmd("echo ''")]])
+    request(channel, "nvim_command", "redraw")
+    assert(vim.wait(3000, function()
+      return not frames[#frames]:find(direction .. word:sub(1, 10), 1, true)
+    end), "confirmation display did not clear before repeat")
+    local first = #frames + 1
+    request(channel, "nvim_input", input)
+    local target = seed + (forward and 1 or -1) * (input:find("3", 1, true) and 3 or 1)
+    if (forward and seed < 5 and target >= 5) or (not forward and seed > 5 and target <= 5) then
+      target = target + (forward and 1 or -1)
+    end
+    assert(vim.wait(3000, function()
+      local displayed = false
+      for i = first, #frames do
+        assert(not frames[i]:find(marker, 1, true), "expanded expression was drawn")
+        assert(not frames[i]:find("-- More --", 1, true), "repeat requested page input")
+        assert(not frames[i]:lower():find("press enter", 1, true), "repeat requested Enter")
+        displayed = displayed or frames[i]:find((forward and "/" or "?") .. word:sub(1, 10), 1, true) ~= nil
+      end
+      return displayed
+    end), "repeat did not show original and direction")
+    local mode = request(channel, "nvim_get_mode").mode
+    assert(mode ~= "r" and mode ~= "rm", "repeat is waiting for input")
+    if operator then
+      eq(9 - math.abs(target - seed), exec([[return vim.fn.line("$")]]), "operator range")
+      assert(exec([[return vim.fn.getreg('"')]]) ~= "", "operator did not delete text")
+    else
+      eq(target, exec([[return vim.fn.line(".")]]), "repeat selected match")
+      if input:sub(1, 1) == "v" then
+        eq("v", mode, "visual repeat mode")
+        eq(seed, exec([[return vim.fn.line("v")]]), "visual repeat anchor")
+      end
+    end
+  end, nil, redraw)
+end
+
+function tests.repeat_hides_oversized_expression_without_waiting()
+  check_repeat_length(false, true, "/", "n")
+  check_repeat_length(true, true, "/", "n")
+end
+
+function tests.repeat_hides_short_expression_without_waiting()
+  check_repeat_length(false, false, "/", "n")
+  check_repeat_length(true, false, "/", "n")
+end
+
+for _, mode in ipairs({ "", "v", "d" }) do
+  tests["repeat_long_input_" .. (mode == "" and "normal" or mode)] = function()
+    for _, case in ipairs({ { "/", "3n" }, { "/", "N" }, { "?", "n" }, { "?", "3N" } }) do
+      check_repeat_length(true, true, case[1], mode .. case[2])
+    end
+  end
+end
+
+function tests.repeat_preserves_full_input_when_only_notice_exceeds_echo_width()
+  local frames, redraw = screen_observer(80, 24)
+  with_editor(function(exec, channel, request)
+    request(channel, "nvim_ui_attach", 80, 24, { ext_linegrid = true })
+    local space = exec([[
+      vim.opt.runtimepath:prepend(...)
+      vim.fn["goda#register"] = function() end
+      vim.fn["goda#request"] = function() return "東京" end
+      vim.cmd.runtime("plugin/goda_migemo.lua")
+      return vim.v.echospace
+    ]], root)
+    local word = string.rep("n", space - 6) .. "kana"
+    assert(#word + 1 <= space and #word + 1 + #" [2/2]" > space, "fixture did not cross the echo width")
+    result(exec, "/" .. word .. "<CR>", { "開始", "東京", "東京" }, 1)
+    local pattern = exec([[return vim.fn.getreg("/")]])
+    assert(pattern ~= "" and pattern ~= word, "fixture did not convert")
+    for _, shortmess in ipairs({ "S", "" }) do
+      buffer(exec, { "開始", "東京", "東京" }, 2)
+      keys(exec, ":<Esc>")
+      exec([[vim.o.shortmess = ...; vim.cmd("echo ''")]], shortmess)
+      request(channel, "nvim_command", "redraw")
+      assert(not frames[#frames]:find("/" .. word, 1, true), "previous input still on screen")
+      local first = #frames + 1
+      request(channel, "nvim_input", "n")
+      assert(vim.wait(3000, function()
+        local full, count = false, false
+        for i = first, #frames do
+          local frame = frames[i]
+          assert(not frame:find(pattern, 1, true) and not frame:lower():find("press enter", 1, true)
+            and not frame:find("-- More --", 1, true), "repeat displayed expansion or requested input: " .. frame)
+          full = full or frame:find("/" .. word, 1, true) ~= nil
+          count = count or frame:find("[2/2]", 1, true) ~= nil
+        end
+        return full and count == (shortmess == "")
+      end), "original input or count did not fit")
+    end
+  end, nil, redraw)
+end
+
+for _, prefix in ipairs({ "", "3", "v", "v3", "d", "d3" }) do
+  tests["repeat_display_hides_expansion_and_shows_actual_direction_" .. (prefix == "" and "plain" or prefix)] = function()
+    for _, input in ipairs({ "/n", "/N", "?n", "?N" }) do
+      local direction, repeat_key = input:sub(1, 1), input:sub(2)
+      local frames, redraw = screen_observer(80, 24)
+      with_editor(function(exec, channel, request)
+        request(channel, "nvim_ui_attach", 80, 24, { ext_linegrid = true })
+        enable(exec)
+        buffer(exec, { "東京", "東京", "東京", "東京", "開始", "東京", "東京", "東京", "東京" }, 5)
+        keys(exec, direction .. "toukyou<CR>")
+        local pattern = exec([[return vim.fn.getreg("/")]])
+        assert(pattern ~= "toukyou" and pattern ~= "", "expected expanded expression")
+        exec([[vim.cmd("echo ''")]])
+        request(channel, "nvim_command", "redraw")
+        assert(not frames[#frames]:find(direction .. "toukyou", 1, true), "confirmation still on screen")
+        local first = #frames + 1
+        request(channel, "nvim_input", prefix .. repeat_key)
+        local actual_direction = (direction == "/" and repeat_key == "n"
+          or direction == "?" and repeat_key == "N") and "/" or "?"
+        assert(vim.wait(3000, function()
+          for i = first, #frames do
+            assert(not frames[i]:find(pattern, 1, true), "expanded expression appeared in repeat frame")
+            assert(not frames[i]:find("-- More --", 1, true), "repeat requested page input")
+            assert(not frames[i]:lower():find("press enter", 1, true), "repeat requested Enter")
+            if frames[i]:find(actual_direction .. "toukyou", 1, true) then
+              return true
+            end
+          end
+          return false
+        end), "repeat did not display actual direction and original input")
+        for i = first, #frames do
+          assert(not frames[i]:find(pattern, 1, true), "expanded expression appeared in repeat frame")
+          assert(not frames[i]:find("-- More --", 1, true), "repeat requested page input")
+          assert(not frames[i]:lower():find("press enter", 1, true), "repeat requested Enter")
+        end
+        local mode = request(channel, "nvim_get_mode").mode
+        assert(mode ~= "r" and mode ~= "rm", "repeat is waiting for input")
+      end, nil, redraw)
+    end
+  end
+end
+
+function tests.repeat_preserves_existing_mappings_and_settings()
+  for _, mode in ipairs({ "n", "x", "o" }) do
+    for _, repeat_key in ipairs({ "n", "N" }) do
+      with_editor(function(exec)
+        exec([[
+          local mode, key = ...
+          vim.keymap.set(mode, key, function() vim.g.repeat_mapping_called = 1 end)
+          vim.o.ignorecase = true
+          vim.o.smartcase = true
+          vim.o.wrapscan = true
+          vim.o.shortmess = "S"
+          _G.mapping_before = vim.fn.maparg(key, mode, false, true)
+          _G.settings_before = { vim.o.ignorecase, vim.o.smartcase, vim.o.wrapscan, vim.o.shortmess }
+        ]], mode, repeat_key)
+        enable(exec)
+        result(exec, "/toukyou<CR>", { "東京", "開始", "東京" }, 2)
+        eq(true, exec([[
+          local mode, key = ...
+          return vim.deep_equal(mapping_before, vim.fn.maparg(key, mode, false, true))
+        ]], mode, repeat_key), mode .. repeat_key .. " mapping retained")
+        keys(exec, (mode == "x" and "v" or mode == "o" and "d" or "") .. repeat_key)
+        eq(1, exec([[return vim.g.repeat_mapping_called or 0]]), mode .. repeat_key .. " mapping executed")
+        eq(true, exec([[
+          return vim.deep_equal(settings_before, { vim.o.ignorecase, vim.o.smartcase, vim.o.wrapscan, vim.o.shortmess })
+        ]]), "search settings retained")
+      end)
+    end
+  end
+end
+
+function tests.repeat_preserves_buffer_local_mapping()
+  local frames, redraw = screen_observer(80, 24)
+  with_editor(function(exec, channel, request)
+    request(channel, "nvim_ui_attach", 80, 24, { ext_linegrid = true })
+    enable(exec)
+    exec([[
+      vim.keymap.set("n", "n", function() vim.g.local_repeat_called = true end, { buffer = true })
+      _G.local_repeat_mapping = vim.fn.maparg("n", "n", false, true)
+    ]])
+    result(exec, "/toukyou<CR>", { "開始", "東京", "東京" }, 1)
+    eq(true, exec([[return vim.deep_equal(local_repeat_mapping, vim.fn.maparg("n", "n", false, true))]]),
+      "buffer-local repeat mapping retained")
+    keys(exec, "n")
+    eq(true, exec([[return vim.g.local_repeat_called]]), "buffer-local repeat mapping executed")
+    exec([[vim.cmd.enew({ bang = true })]])
+    buffer(exec, { "開始", "東京" }, 1)
+    local pattern = exec([[return vim.fn.getreg("/")]])
+    exec([[vim.cmd("echo ''")]])
+    request(channel, "nvim_command", "redraw")
+    assert(not frames[#frames]:find("/toukyou", 1, true), "previous buffer display still on screen")
+    local first = #frames + 1
+    eq({ 2, 0 }, keys(exec, "n").cursor, "repeat works in a buffer without the local mapping")
+    assert(vim.wait(3000, function()
+      local shown = false
+      for i = first, #frames do
+        assert(not frames[i]:find(pattern:sub(1, 8), 1, true), "expanded expression in the other buffer")
+        shown = shown or frames[i]:find("/toukyou", 1, true) ~= nil
+      end
+      return shown
+    end), "missing repeat direction and original in the other buffer")
+  end, nil, redraw)
+end
+
+function tests.repeat_after_pattern_change_uses_native_search()
+  for _, repeat_key in ipairs({ "n", "N" }) do
+    local expected, actual
+    local lines = { "別", "東京", "開始", "東京", "別" }
+    with_editor(function(exec)
+      result(exec, "/別<CR>", lines, 3)
+      buffer(exec, lines, 3)
+      expected = keys(exec, repeat_key)
+    end)
+    with_editor(function(exec)
+      enable(exec)
+      result(exec, "/toukyou<CR>", lines, 3)
+      exec([[vim.fn.setreg("/", "別")]])
+      buffer(exec, lines, 3)
+      actual = keys(exec, repeat_key)
+    end)
+    eq(expected.cursor, actual.cursor, "changed pattern cursor")
+    eq(expected.pattern, actual.pattern, "changed pattern register")
+    eq(expected.forward, actual.forward, "changed pattern direction")
+  end
+end
+
+function tests.repeat_pending_display_respects_pattern_change()
+  for _, change in ipairs({ "register", "confirm", "only", "same", "replace" }) do
+    for _, key in ipairs({ "n", "N" }) do
+      local frames, redraw = screen_observer(80, 24)
+      with_editor(function(exec, channel, request)
+        request(channel, "nvim_ui_attach", 80, 24, { ext_linegrid = true })
+        enable(exec)
+        buffer(exec, { "別", "東京", "開始", "東京", "東京", "東京", "別", "別" }, 3)
+        keys(exec, "/toukyou<CR>")
+        exec([[vim.o.shortmess = ""; vim.cmd("echo ''")]])
+        request(channel, "nvim_command", "redraw")
+        local first = #frames + 1
+        local sequence = [[
+          local change, key = ...
+          local function feed(input)
+            vim.api.nvim_feedkeys(vim.keycode(input), "mx", false)
+          end
+          local expanded = vim.fn.getreg("/")
+          feed("n")
+          assert(vim.fn.line(".") == 5)
+          if change == "confirm" then
+            vim.keymap.del("c", "<CR>")
+            feed("/別<CR>")
+          elseif change ~= "same" then
+            vim.fn.setreg("/", "別")
+          end
+          if change == "replace" then
+            vim.api.nvim_win_set_cursor(0, { 5, 0 })
+            feed("n")
+            vim.fn.setreg("/", expanded)
+            vim.api.nvim_win_set_cursor(0, { 5, 0 })
+          end
+          if change ~= "only" then
+            feed(key)
+          end
+          vim.schedule(function()
+            vim.cmd.redraw()
+            vim.g.repeat_observed = true
+          end)
+          return { vim.fn.line("."), vim.v.searchforward, vim.fn.getreg("/") }
+        ]]
+        local row, forward, pattern = unpack(exec(sequence, change, key))
+        assert(vim.wait(3000, function() return exec([[return vim.g.repeat_observed == true]]) end),
+          "scheduled redraw did not finish")
+        request(channel, "nvim_command", "redraw")
+        local output = table.concat(frames, "\n", first)
+        eq(1, forward, "stored direction")
+        if change == "same" or change == "replace" then
+          eq(key == "n" and 6 or 4, row, "latest Migemo motion")
+          local prompt = key == "n" and "/toukyou" or "?toukyou"
+          local actual
+          for i = first, #frames do
+            for line in frames[i]:gmatch("[^\n]+") do
+              if line:find(prompt, 1, true) then
+                actual = line:match("%[%d+/%d+%]") or ""
+              end
+            end
+          end
+          local native_frames, native_redraw = screen_observer(80, 24)
+          with_editor(function(native, native_channel, rpc)
+            rpc(native_channel, "nvim_ui_attach", 80, 24, { ext_linegrid = true })
+            buffer(native, { "別", "東京", "開始", "東京", "東京", "東京", "別", "別" }, 3)
+            native([[
+              vim.fn.setreg("/", ...)
+              vim.cmd("silent normal! /" .. "\r")
+              vim.o.shortmess = ""
+              vim.cmd("echo ''")
+            ]], pattern)
+            rpc(native_channel, "nvim_command", "redraw")
+            local start = #native_frames + 1
+            eq(row, native(sequence, change, key)[1], "native final motion")
+            assert(vim.wait(3000, function() return native([[return vim.g.repeat_observed == true]]) end))
+            local latest = key == "n" and "[4/4]" or "[2/4]"
+            local expected
+            for i = start, #native_frames do
+              expected = native_frames[i]:match("%[%d+/%d+%]") or expected
+            end
+            eq(latest, expected, "native latest count")
+            eq(expected, actual, "latest Migemo display count")
+          end, nil, native_redraw)
+        else
+          eq("別", pattern, "changed expression")
+          eq(change == "only" and 5 or key == "N" and 1 or change == "confirm" and 8 or 7, row, "native motion")
+          assert(not output:find("toukyou", 1, true), "stale original after changing expression")
+          if change ~= "only" then
+            local count = key == "N" and "[1/3]" or change == "confirm" and "[3/3]" or "[2/3]"
+            assert(output:find(count, 1, true), "missing native count " .. count)
+          end
+        end
+      end, nil, redraw)
+    end
+  end
+end
+
+local function check_repeat_display_after_pattern_change(change_pattern)
+  local frames, redraw = screen_observer(80, 24)
+  with_editor(function(exec, channel, request)
+    request(channel, "nvim_ui_attach", 80, 24, { ext_linegrid = true })
+    enable(exec)
+    buffer(exec, { "別", "東京", "開始", "東京", "別" }, 3)
+    keys(exec, "/toukyou<CR>")
+    local before = #frames + 1
+    request(channel, "nvim_input", "n")
+    assert(vim.wait(3000, function()
+      for i = before, #frames do
+        if frames[i]:find("/toukyou", 1, true) then
+          return true
+        end
+      end
+      return false
+    end), "repeat did not display original before changing pattern")
+    change_pattern(exec)
+    buffer(exec, { "別", "東京", "開始", "東京", "別" }, 3)
+    exec([[vim.cmd("echo ''")]])
+    request(channel, "nvim_command", "redraw")
+    local first = #frames + 1
+    request(channel, "nvim_input", "n")
+    assert(vim.wait(3000, function()
+      return exec([[return vim.fn.line(".")]]) == 5 and #frames >= first
+    end), "changed-pattern repeat did not reach the native match")
+    for i = first, #frames do
+      local line = vim.split(frames[i], "\n", { plain = true })[24]
+      assert(not line:find("toukyou", 1, true), "old original appeared after pattern changed")
+    end
+  end, nil, redraw)
+end
+
+function tests.repeat_after_pattern_change_does_not_display_old_original()
+  check_repeat_display_after_pattern_change(function(exec)
+    exec([[vim.fn.setreg("/", "別")]])
+  end)
+end
+
+function tests.repeat_after_native_confirmation_does_not_display_old_original()
+  check_repeat_display_after_pattern_change(function(exec)
+    exec([[vim.keymap.del("c", "<CR>")]])
+    eq("別", keys(exec, "/別<CR>").pattern, "native confirmation changed pattern")
+  end)
+end
+
+function tests.repeat_displays_latest_original_after_another_search()
+  local frames, redraw = screen_observer(80, 24)
+  with_editor(function(exec, channel, request)
+    request(channel, "nvim_ui_attach", 80, 24, { ext_linegrid = true })
+    enable(exec)
+    buffer(exec, { "東京", "記?号", "記?号", "開始", "記?号", "東京", "東京" }, 4)
+    keys(exec, "/toukyou<CR>")
+    exec([[vim.cmd("echo ''")]])
+    request(channel, "nvim_command", "redraw")
+    local first_repeat = #frames + 1
+    request(channel, "nvim_input", "n")
+    assert(vim.wait(3000, function()
+      for i = first_repeat, #frames do
+        if frames[i]:find("/toukyou", 1, true) then
+          return true
+        end
+      end
+      return false
+    end), "first repeat did not display original")
+    keys(exec, "?kana<CR>")
+    local first = #frames + 1
+    request(channel, "nvim_input", "n")
+    assert(vim.wait(3000, function()
+      for i = first, #frames do
+        if frames[i]:find("?kana", 1, true) then
+          return true
+        end
+      end
+      return false
+    end), "repeat did not display latest original")
+    assert(not frames[#frames]:find("toukyou", 1, true), "repeat retained old original")
+  end, nil, redraw)
+end
+
+function tests.repeat_preserves_settings_without_existing_mapping()
+  with_editor(function(exec)
+    enable(exec)
+    exec([[
+      vim.o.ignorecase = true
+      vim.o.smartcase = true
+      vim.o.wrapscan = true
+      vim.o.shortmess = "S"
+      _G.repeat_settings = { vim.o.ignorecase, vim.o.smartcase, vim.o.wrapscan, vim.o.shortmess }
+    ]])
+    result(exec, "/toukyou<CR>", { "東京", "開始", "東京", "東京" }, 2)
+    keys(exec, "n")
+    eq(true, exec([[
+      return vim.deep_equal(repeat_settings, { vim.o.ignorecase, vim.o.smartcase, vim.o.wrapscan, vim.o.shortmess })
+    ]]), "repeat settings retained")
+  end)
+end
+
+local function compare_repeat_modes(scenario)
+  local lines = { "東京", "東京", "東京", "東京", "開始", "東京", "東京", "東京", "東京" }
+  for _, direction in ipairs({ "/", "?" }) do
+    for _, repeat_key in ipairs({ "n", "N" }) do
+      for _, count in ipairs({ "", "3" }) do
+        for _, mode in ipairs({ "", "v", "d" }) do
+          local pattern, actual
+          local function repeat_search(exec)
+            if scenario == "missing" then
+              buffer(exec, { "候補なし" }, 1)
+            elseif scenario == "wrap" then
+              local forward = (direction == "/") == (repeat_key == "n")
+              exec([[vim.o.wrapscan = true]])
+              buffer(exec, lines, forward and #lines or 1)
+            end
+            keys(exec, mode .. count .. repeat_key)
+          end
+          local function snapshot(exec)
+            return exec([[
+              local entries = {}
+              for i = 1, vim.fn.histnr("search") do
+                entries[i] = vim.fn.histget("search", i)
+              end
+              return {
+                cursor = vim.api.nvim_win_get_cursor(0),
+                lines = vim.api.nvim_buf_get_lines(0, 0, -1, false),
+                visual = vim.fn.getpos("v"),
+                mode = vim.fn.mode(),
+                forward = vim.v.searchforward,
+                pattern = vim.fn.getreg("/"),
+                history = entries,
+              }
+            ]])
+          end
+          with_editor(function(exec)
+            enable(exec)
+            pattern = result(exec, direction .. "toukyou<CR>", lines, 5).pattern
+            repeat_search(exec)
+            actual = snapshot(exec)
+          end)
+          with_editor(function(exec)
+            result(exec, direction .. pattern .. "<CR>", lines, 5)
+            repeat_search(exec)
+            eq(snapshot(exec), actual, direction .. mode .. count .. repeat_key .. " native comparison")
+          end)
+        end
+      end
+    end
+  end
+end
+
+function tests.repeat_modes_and_counts_match_native_search()
+  compare_repeat_modes("match")
+end
+
+function tests.repeat_modes_and_counts_match_native_search_at_wrap()
+  compare_repeat_modes("wrap")
+end
+
+function tests.repeat_modes_and_counts_match_native_search_without_match()
+  compare_repeat_modes("missing")
 end
 
 function tests.search_repeats_use_native_state()

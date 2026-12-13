@@ -20,6 +20,10 @@ local pending_pre
 local pending_leave
 local converted
 local operator_mode
+local last_search
+local repeat_namespace
+local repeat_pending
+local close_repeat_window
 
 vim.api.nvim_create_autocmd("ModeChanged", {
   callback = function()
@@ -31,9 +35,9 @@ vim.api.nvim_create_autocmd("ModeChanged", {
 local execute = "<Plug>(goda-migemo-execute)"
 local change_motion = "<Plug>(goda-migemo-change-motion)"
 
-local function display_search(prompt, result)
+local function display_search(prompt, result, force_window)
   local display = result == "" and prompt or prompt .. " — " .. result
-  if vim.fn.strdisplaywidth(display) <= vim.v.echospace then
+  if not force_window and vim.fn.strdisplaywidth(display) <= vim.v.echospace then
     vim.api.nvim_echo({ { display } }, false, {})
     return
   end
@@ -149,11 +153,122 @@ local function display_search(prompt, result)
   if paged and offset <= #lines then
     timer = vim.defer_fn(advance, 700)
   end
+  return close
+end
+
+local function cancel_repeat_display()
+  if repeat_pending then
+    repeat_pending = nil
+    vim.ui_detach(repeat_namespace)
+  end
+end
+
+local function prepare_repeat_display(key)
+  if close_repeat_window then
+    vim.schedule(close_repeat_window)
+    close_repeat_window = nil
+  end
+  local search = last_search
+  if vim.fn.getreg("/") ~= search.expression then
+    cancel_repeat_display()
+    return
+  end
+  local forward = (vim.v.searchforward == 1) == (key == "n")
+  local prompt = (forward and "/" or "?") .. search.original
+  if repeat_pending then
+    repeat_pending.prompt = prompt
+    repeat_pending.notice = ""
+    return
+  end
+  local pending = { prompt = prompt, notice = "" }
+  repeat_pending = pending
+  repeat_namespace = repeat_namespace or vim.api.nvim_create_namespace("goda-migemo-repeat")
+  vim.ui_attach(repeat_namespace, { ext_messages = true, set_cmdheight = false }, function(event, kind, chunks)
+    if event ~= "msg_show" then
+      return
+    end
+    if kind == "search_cmd" then
+      return true
+    end
+    if #chunks == 0 then
+      return
+    end
+    if kind == "search_count" then
+      local count = chunks[#chunks][2]:match("(W?%s*%[[>%d?]+/[>%d?]+%])%s*$")
+      if count then
+        pending.notice = count:gsub("^%s+", "")
+      end
+      return true
+    end
+    local text = chunks[1][2]
+    if kind == "emsg" and (text:match("^E38[45]:") or text:match("^E486:")) then
+      pending.notice = text:match("^(.-) for:") or text:match("^(E486: [^:]+):") or "Pattern not found"
+      return true
+    end
+    if (kind == "" or kind == "wmsg") and text:match("^search hit ") then
+      pending.notice = text
+      return true
+    end
+  end)
+  vim.schedule(function()
+    if repeat_pending ~= pending then
+      return
+    end
+    if last_search ~= search or vim.fn.getreg("/") ~= search.expression then
+      cancel_repeat_display()
+      return
+    end
+    vim.cmd.redraw()
+    if repeat_pending ~= pending then
+      return
+    end
+    cancel_repeat_display()
+    local prompt, notice = pending.prompt, pending.notice
+    local mode = vim.fn.mode()
+    if mode == "v" or mode == "V" or mode == "\22" or mode == "i" then
+      close_repeat_window = display_search(prompt, notice, true)
+      return
+    end
+    local suffix = notice == "" and "" or " " .. notice
+    local space = vim.v.echospace
+    local width = space - vim.fn.strdisplaywidth(suffix)
+    if width < 2 or (vim.fn.strdisplaywidth(prompt) <= space and vim.fn.strdisplaywidth(prompt) > width) then
+      close_repeat_window = display_search(prompt, notice)
+      return
+    end
+    local length = math.min(width, vim.fn.strchars(prompt))
+    local visible = vim.fn.strcharpart(prompt, 0, length)
+    while vim.fn.strdisplaywidth(visible) > width do
+      length = length - 1
+      visible = vim.fn.strcharpart(prompt, 0, length)
+    end
+    vim.api.nvim_echo({ { visible .. suffix } }, false, {})
+  end)
+end
+
+local function register_repeat_mappings()
+  for _, mode in ipairs({ "n", "x", "o" }) do
+    local mapped = {}
+    for _, mapping in ipairs(vim.api.nvim_get_keymap(mode)) do
+      mapped[mapping.lhsraw] = true
+    end
+    for _, key in ipairs({ "n", "N" }) do
+      if not mapped[key] then
+        vim.keymap.set(mode, key, function()
+          prepare_repeat_display(key)
+          return key
+        end, { expr = true })
+      end
+    end
+  end
 end
 
 local function execute_search(search)
+  cancel_repeat_display()
   vim.fn.histadd("search", search.expression)
   vim.fn.setreg("/", search.expression)
+  last_search = { original = search.original, expression = search.expression }
+  register_repeat_mappings()
   local previous_error = vim.v.errmsg
   vim.v.errmsg = ""
   local eventignore = vim.o.eventignore
@@ -253,6 +368,7 @@ end
 
 vim.api.nvim_create_autocmd("CmdlineEnter", {
   callback = function()
+    cancel_repeat_display()
     if pending_pre then
       vim.api.nvim_del_autocmd(pending_pre.id)
       pending_pre = nil
