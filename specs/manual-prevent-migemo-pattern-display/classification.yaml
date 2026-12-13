@@ -1,0 +1,138 @@
+REQ-001:
+  text: 確定操作開始から Confirmed まで、いずれの Frame にも Converted を露出させない。
+  gherkin: true # 各画面更新で露出の有無を観察する。
+  quint: true # 中間状態を含め Exposed を禁止する。
+  alloy: false # エンティティ間の構造制約ではない。
+  lean: false # 任意の実装や操作列についての証明は要求されていない。
+REQ-002:
+  text: Converted に起因する MoreWait と EnterWait を発生させない。
+  gherkin: true # ページ送りと Enter 待ちを観察する。
+  quint: true # 確定処理の入力待ち状態を禁止する。
+  alloy: false # 状態遷移の制約であり関係構造ではない。
+  lean: false # 一般証明を必要とする承認済みの根拠がない。
+REQ-003:
+  text: 確定操作の後は追加操作なしで Confirmed に到達する。
+  gherkin: true # 追加入力なしの完了を観察する。
+  quint: true # 有限の抽象段階の進行と追加操作数を検査する。
+  alloy: false # 完了までの遷移で表現する。
+  lean: false # 実時間や無限操作列の一般証明は要求されていない。
+REQ-004:
+  text: Match の確定結果は Direction に対応する Migemo の候補への移動となる。
+  gherkin: true # 日本語候補へのカーソル移動を観察する。
+  quint: true # 検索前後の位置と Direction の対応を検査する。
+  alloy: false # 候補の所有関係や多重度の制約ではない。
+  lean: false # 任意のバッファに対する証明は要求されていない。
+REQ-005:
+  text: Match の確定直後は OriginalDisplay を表示する。
+  gherkin: true # 確定直後の方向と元入力を観察する。
+  quint: true # 完了状態の表示情報を検査する。
+  alloy: false # 表示と遷移で表現する。
+  lean: false # 一般証明を必要とする承認済みの根拠がない。
+REQ-006:
+  text: NoMatch の確定直後は NoMatchDisplay を表示する。
+  gherkin: true # 方向と元入力と不一致の事実を観察する。
+  quint: true # 不一致の完了状態で表示情報を検査する。
+  alloy: false # 構造の存在制約ではない。
+  lean: false # 表示文言の一般証明は要求されていない。
+REQ-007:
+  text: n、a、ka を含む変換対象の判定条件を基準動作から変更しない。
+  gherkin: true # 同じ入力の変換可否を基準と比較する。
+  quint: false # 入力文法の保存は確定処理モデルの対象外とし基準比較で扱う。
+  alloy: false # 入力の分類は関係構造ではない。
+  lean: false # 入力文法同値性の証明は要求されていない。
+REQ-008:
+  text: Converted の正規表現生成を基準動作から変更しない。
+  gherkin: true # 同じ辞書と入力の展開式を基準と比較する。
+  quint: false # Converted を入力値として扱い生成アルゴリズムはモデル化しない。
+  alloy: false # 生成処理は関係構造ではない。
+  lean: false # 正規表現生成の同値性証明は要求されていない。
+REQ-009:
+  text: 確定後の検索履歴には Converted を保存する。
+  gherkin: true # 検索履歴を外部から読み取る。
+  quint: true # 確定後の保存値を検査する。
+  alloy: false # 履歴の所有関係や件数の制約ではない。
+  lean: false # 保存値の一般証明は要求されていない。
+REQ-010:
+  text: 確定後の検索レジスタ @/ には Converted を保存する。
+  gherkin: true # 公開レジスタを読み取る。
+  quint: true # 確定後の保存値を検査する。
+  alloy: false # 単一の保存値であり関係構造ではない。
+  lean: false # 保存値の一般証明は要求されていない。
+REQ-011:
+  text: 確定後の n による再検索は基準動作を維持する。
+  gherkin: true # 再検索結果を基準と比較する。
+  quint: false # 完了後の再検索は基準比較で扱い確定処理モデルには含めない。
+  alloy: false # 再検索は関係構造ではない。
+  lean: false # 任意回数の再検索の証明は要求されていない。
+REQ-012:
+  text: 確定後の N による再検索は基準動作を維持する。
+  gherkin: true # 逆向きの再検索結果を基準と比較する。
+  quint: false # 完了後の再検索は確定処理モデルの外で扱う。
+  alloy: false # 再検索は関係構造ではない。
+  lean: false # 任意回数の再検索の証明は要求されていない。
+REQ-013:
+  text: 空入力の / と ? による再検索は基準動作を維持する。
+  gherkin: true # 空入力の検索結果を基準と比較する。
+  quint: false # 空入力は変換成功の確定処理とは別の経路である。
+  alloy: false # 再検索は関係構造ではない。
+  lean: false # 再検索の一般証明は要求されていない。
+REQ-014:
+  text: Input の表示は基準動作を維持する。
+  gherkin: true # 入力中の画面を基準と比較する。
+  quint: false # 入力編集の全遷移は確定処理モデルの対象外である。
+  alloy: false # 入力画面は関係構造ではない。
+  lean: false # 入力編集の一般証明は要求されていない。
+REQ-015:
+  text: Input のプレビューは基準動作を維持する。
+  gherkin: true # 入力中の候補プレビューを基準と比較する。
+  quint: false # 標準プレビューの探索処理は確定処理モデルの対象外である。
+  alloy: false # プレビューは関係構造ではない。
+  lean: false # プレビューの一般証明は要求されていない。
+REQ-016:
+  text: ジャンプ機能は基準動作から変更しない。
+  gherkin: true # 既存の公開ジャンプ動作を基準と比較する。
+  quint: false # 別機能の状態機械を今回の確定処理へ複製しない。
+  alloy: false # 今回はジャンプ候補の関係構造を変更しない。
+  lean: false # 別機能の一般証明は要求されていない。
+REQ-017:
+  text: 自動回帰テストは実辞書に依存しない。
+  gherkin: true # 実辞書なしのテスト条件を明示する。
+  quint: false # 検査環境への制約であり製品の遷移ではない。
+  alloy: false # テスト条件は関係構造ではない。
+  lean: false # テスト環境の一般証明は要求されていない。
+REQ-018:
+  text: 自動回帰テストは Oversized を用い全 8 組を含む。
+  gherkin: true # Examples で両方向と両経路と両結果を列挙する。
+  quint: false # テスト網羅条件は Gherkin に記しモデルの製品要求と分離する。
+  alloy: false # テスト条件の直積は製品の関係構造ではない。
+  lean: false # テスト組み合わせの一般証明は要求されていない。
+REQ-019:
+  text: 自動回帰テストは確定中の各 Frame で REQ-001 の成立を検査する。
+  gherkin: true # 最終画面だけでなく画面更新列を検査する。
+  quint: false # 実装側の観測要件でありモデル検査を代用しない。
+  alloy: false # 観測要件は関係構造ではない。
+  lean: false # 観測器の完全性の証明は要求されていない。
+REQ-020:
+  text: 自動回帰テストは追加入力を送らずに入力待ちの有無を検査する。
+  gherkin: true # 追加キーを送らない観測条件を明示する。
+  quint: false # 実装側の検査方法でありモデル検査と分離する。
+  alloy: false # 入力待ち観測は関係構造ではない。
+  lean: false # 観測器の一般証明は要求されていない。
+REQ-021:
+  text: 自動回帰テストは確定直後の Display を検査する。
+  gherkin: true # 結果別の最終表示を検査する。
+  quint: false # 実装側の検査要件でありモデル検査と分離する。
+  alloy: false # 最終画面の検査は関係構造ではない。
+  lean: false # 表示検査の一般証明は要求されていない。
+REQ-022:
+  text: 自動回帰テストは検索結果を検査する。
+  gherkin: true # Match と NoMatch の結果を検査する。
+  quint: false # 実装側の検査要件でありモデル検査と分離する。
+  alloy: false # 検査方法は関係構造ではない。
+  lean: false # 実装検査の一般証明は要求されていない。
+REQ-023:
+  text: 実端末では 80 列×24 行を含む環境と実辞書で n、a、ka の両方向の検索確定を確認する。
+  gherkin: true # 実端末の寸法と辞書と必須入力を明示する。
+  quint: false # 端末描画と実辞書は抽象モデルで検証できない。
+  alloy: false # 実端末確認は関係構造ではない。
+  lean: false # 実端末表示の一般証明は要求されていない。
