@@ -12,14 +12,12 @@ function M.convert()
   if not word then
     return
   end
-  local ok, err = pcall(function()
-    local expression = rpc.pattern(word, case)
-    assert(vim.fn.setcmdline(expression) == 0, "could not replace search line")
-  end)
+  local ok, expression = pcall(rpc.pattern, word, case)
   if not ok then
-    rpc.notify(err)
+    rpc.notify(expression)
+    return
   end
-  return ok
+  return expression
 end
 
 function M.jump(opts)

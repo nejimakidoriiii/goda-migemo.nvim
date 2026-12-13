@@ -16,61 +16,252 @@ vim.api.nvim_create_user_command("GodaMigemoJumpRepeat", function()
   require("goda_migemo").jump({ do_repeat = true })
 end, {})
 
-local pending_display
+local pending_pre
 local pending_leave
-local cmdline_generation = 0
 local converted
+local operator_mode
+
+vim.api.nvim_create_autocmd("ModeChanged", {
+  callback = function()
+    local old_mode, new_mode = vim.v.event.old_mode, vim.v.event.new_mode
+    operator_mode = new_mode == "c" and old_mode:match("^no(.*)$") or nil
+  end,
+})
+
+local execute = "<Plug>(goda-migemo-execute)"
+local change_motion = "<Plug>(goda-migemo-change-motion)"
+
+local function display_search(prompt, result)
+  local display = result == "" and prompt or prompt .. " — " .. result
+  if vim.fn.strdisplaywidth(display) <= vim.v.echospace then
+    vim.api.nvim_echo({ { display } }, false, {})
+    return
+  end
+  local width = vim.o.columns
+  local available = math.max(1, vim.o.lines - vim.o.cmdheight - 1)
+  local function wrap(text)
+    local lines = {}
+    local start = 0
+    local length = vim.fn.strchars(text)
+    while start < length do
+      local count = math.min(width, length - start)
+      local line = vim.fn.strcharpart(text, start, count)
+      while vim.fn.strdisplaywidth(line) > width do
+        count = count - 1
+        line = vim.fn.strcharpart(text, start, count)
+      end
+      lines[#lines + 1] = line
+      start = start + count
+    end
+    return lines
+  end
+  local lines = wrap(display)
+  local paged = #lines > available
+  local page, offset = 0, 1
+  local header = prompt:sub(1, 1) .. (result == "" and "" or " — " .. result)
+  local page_height = math.max(1, available - 1)
+  if paged then
+    lines = wrap(prompt:sub(2))
+  end
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.bo[buf].bufhidden = "wipe"
+  local function draw()
+    local visible = lines
+    if paged then
+      page = page + 1
+      visible = { header .. " [" .. page .. "]" }
+      for i = offset, math.min(#lines, offset + page_height - 1) do
+        visible[#visible + 1] = lines[i]
+      end
+      offset = offset + page_height
+    end
+    vim.bo[buf].modifiable = true
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, visible)
+    vim.bo[buf].modifiable = false
+  end
+  draw()
+  local height = paged and math.max(2, available) or #lines
+  local win = vim.api.nvim_open_win(buf, false, {
+    relative = "editor", anchor = "SW", row = vim.o.lines - math.max(1, vim.o.cmdheight), col = 0,
+    width = width, height = height, style = "minimal", focusable = false,
+  })
+  local group = vim.api.nvim_create_augroup("GodaMigemoSearchDisplay" .. win, {})
+  local timer
+  local closed = false
+  local function release()
+    if closed then
+      return
+    end
+    closed = true
+    if timer then
+      if not timer:is_closing() then
+        timer:stop()
+        timer:close()
+      end
+      timer = nil
+    end
+    vim.api.nvim_del_augroup_by_id(group)
+  end
+  vim.api.nvim_create_autocmd("WinClosed", {
+    group = group, pattern = tostring(win), once = true,
+    callback = release,
+  })
+  local insert_position = vim.fn.mode() == "i" and vim.api.nvim_win_get_cursor(0) or nil
+  local origin = vim.api.nvim_get_current_buf()
+  local changedtick = vim.api.nvim_buf_get_changedtick(origin)
+  local function close()
+    release()
+    vim.schedule(function()
+      if vim.api.nvim_win_is_valid(win) then
+        vim.api.nvim_win_close(win, true)
+      end
+    end)
+  end
+  vim.api.nvim_create_autocmd({ "CursorMoved", "CursorMovedI", "InsertEnter", "InsertLeave", "InsertCharPre",
+    "TextChangedI", "CmdlineEnter" }, {
+    group = group, buffer = origin,
+    callback = function(event)
+      if (event.event == "CursorMovedI" or event.event == "CursorMoved")
+        and changedtick == vim.api.nvim_buf_get_changedtick(origin)
+        and vim.deep_equal(insert_position, vim.api.nvim_win_get_cursor(0)) then
+        return
+      end
+      if event.event ~= "TextChangedI" or changedtick ~= vim.api.nvim_buf_get_changedtick(origin) then
+        close()
+      end
+    end,
+  })
+  if insert_position then
+    vim.api.nvim_create_autocmd("ModeChanged", {
+      group = group, pattern = "i*:n*", callback = close,
+    })
+  end
+  local function advance()
+    timer = nil
+    if closed or not vim.api.nvim_win_is_valid(win) then
+      return
+    end
+    draw()
+    if offset <= #lines then
+      timer = vim.defer_fn(advance, 700)
+    end
+  end
+  if paged and offset <= #lines then
+    timer = vim.defer_fn(advance, 700)
+  end
+end
+
+local function execute_search(search)
+  vim.fn.histadd("search", search.expression)
+  vim.fn.setreg("/", search.expression)
+  local previous_error = vim.v.errmsg
+  vim.v.errmsg = ""
+  local eventignore = vim.o.eventignore
+  local view = search.change and vim.fn.winsaveview()
+  vim.opt.eventignore:append({ "CmdlineEnter", "CmdlineLeavePre", "CmdlineLeave", "CmdlineChanged" })
+  local ok, err = pcall(vim.api.nvim_cmd, {
+    cmd = "normal",
+    bang = true,
+    args = { search.prefix .. search.direction .. "\r" },
+    mods = { silent = true, emsg_silent = true },
+  }, {})
+  vim.o.eventignore = eventignore
+  local failure = ok and vim.v.errmsg or err
+  vim.v.errmsg = previous_error
+  local result = ""
+  if failure ~= "" then
+    local code = failure:match("E(%d+):")
+    if code == "384" or code == "385" or code == "486" then
+      result = "Pattern not found"
+    else
+      result = "Search failed" .. (code and " (E" .. code .. ")" or "")
+    end
+  end
+  local entering_change = view ~= nil and failure == ""
+  if entering_change then
+    local target = vim.api.nvim_win_get_cursor(0)
+    vim.fn.winrestview(view)
+    vim.keymap.set("o", change_motion, function()
+      vim.keymap.del("o", change_motion)
+      vim.api.nvim_win_set_cursor(0, target)
+    end)
+    vim.api.nvim_create_autocmd("InsertEnter", {
+      once = true,
+      callback = function()
+        vim.schedule(function()
+          display_search(search.direction .. search.original, result)
+        end)
+      end,
+    })
+    vim.api.nvim_feedkeys(search.change .. vim.keycode(change_motion), "im", false)
+  else
+    display_search(search.direction .. search.original, result)
+  end
+end
 
 local function convert_search()
   local direction = vim.fn.getcmdtype()
   local original = vim.fn.getcmdline()
-  local success = require("goda_migemo").convert() == true
-  if success then
-    pending_display = {
-      direction = direction,
-      original = original,
-      expression = vim.fn.getcmdline(),
-      generation = cmdline_generation,
-    }
+  if pending_pre then
+    if pending_pre.original == original then
+      return true
+    end
+    vim.api.nvim_del_autocmd(pending_pre.id)
+    pending_pre = nil
   end
-  return success
+  local expression = require("goda_migemo").convert()
+  if not expression then
+    return false
+  end
+  local count = vim.v.count
+  local prefix = count > 0 and tostring(count) or ""
+  local change
+  if operator_mode then
+    if vim.v.operator == "c" then
+      change = '"' .. vim.v.register .. "c" .. operator_mode
+    else
+      prefix = '"' .. vim.v.register .. prefix .. vim.v.operator .. operator_mode
+    end
+  end
+  local id = vim.api.nvim_create_autocmd("CmdlineLeavePre", {
+    once = true,
+    callback = function()
+      pending_pre = nil
+      pending_leave = vim.api.nvim_create_autocmd("CmdlineLeave", {
+        once = true,
+        callback = function()
+          pending_leave = nil
+          local abort = vim.v.event.abort
+          if (abort and abort ~= 0) or direction ~= vim.fn.getcmdtype() or original ~= vim.fn.getcmdline() then
+            return
+          end
+          vim.fn.setcmdline("")
+          vim.cmd("let v:event.abort = v:true")
+          vim.keymap.set({ "n", "x" }, execute, function()
+            vim.keymap.del({ "n", "x" }, execute)
+            execute_search({ direction = direction, original = original, expression = expression,
+              prefix = prefix, change = change })
+          end)
+          vim.api.nvim_feedkeys(vim.keycode(execute), "im", false)
+        end,
+      })
+    end,
+  })
+  pending_pre = { id = id, original = original }
+  return true
 end
 
 vim.api.nvim_create_autocmd("CmdlineEnter", {
   callback = function()
-    cmdline_generation = cmdline_generation + 1
-    pending_display = nil
+    if pending_pre then
+      vim.api.nvim_del_autocmd(pending_pre.id)
+      pending_pre = nil
+    end
     if pending_leave then
       vim.api.nvim_del_autocmd(pending_leave)
       pending_leave = nil
     end
-  end,
-})
-vim.api.nvim_create_autocmd("CmdlineLeavePre", {
-  callback = function()
     converted = nil
-    local display = pending_display
-    pending_display = nil
-    if not display then
-      return
-    end
-    pending_leave = vim.api.nvim_create_autocmd("CmdlineLeave", {
-      pattern = display.direction,
-      once = true,
-      callback = function()
-        pending_leave = nil
-        local abort = vim.v.event.abort
-        if (abort and abort ~= 0) or display.direction ~= vim.fn.getcmdtype()
-          or display.expression ~= vim.fn.getcmdline() then
-          return
-        end
-        vim.schedule(function()
-          if display.generation == cmdline_generation and vim.fn.getcmdtype() == "" then
-            vim.api.nvim_echo({ { display.direction .. display.original } }, false, {})
-          end
-        end)
-      end,
-    })
   end,
 })
 
