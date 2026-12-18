@@ -2,7 +2,7 @@ local parse = require("goda_migemo.input")
 local rpc = require("goda_migemo.rpc")
 local M = {}
 
-function M.convert()
+function M.convert(quiet)
   local direction = vim.fn.getcmdtype()
   if direction ~= "/" and direction ~= "?" then
     return
@@ -14,7 +14,9 @@ function M.convert()
   end
   local ok, expression = pcall(rpc.pattern, word, case)
   if not ok then
-    rpc.notify(expression)
+    if not quiet then
+      rpc.notify(expression)
+    end
     return
   end
   return expression

@@ -107,3 +107,30 @@ shown = nil
 vim.fn.setreg("/", "別")
 assert(repeat_key() == "N" and not handler and not shown, "a different pattern must use only the native key")
 vim.ui_attach, vim.ui_detach, vim.api.nvim_echo = attach, detach, echo
+
+vim.g.goda_migemo_incsearch = true
+vim.g.goda_migemo_wrapscan = true
+vim.o.incsearch = false
+vim.api.nvim_win_set_cursor(0, { 1, 0 })
+local preview_positions = {}
+vim.keymap.set("c", "<F6>", function()
+  preview_positions[#preview_positions + 1] = vim.api.nvim_win_get_cursor(0)
+end)
+vim.api.nvim_feedkeys(vim.keycode("/toukyou<F6><C-g><F6><C-g><F6><C-c>"), "mx", false)
+assert(vim.deep_equal(preview_positions, { { 2, 0 }, { 3, 0 }, { 2, 0 } }),
+  "dedicated session must select, move and wrap")
+assert(vim.deep_equal(vim.api.nvim_win_get_cursor(0), { 1, 0 }), "cancellation must restore the origin")
+assert(vim.fn.getreg("/") == "別", "preview and cancellation must preserve the last search")
+
+local notices = {}
+vim.notify = function(message) notices[#notices + 1] = message end
+vim.fn["goda#request"] = function() error("injected failure") end
+vim.api.nvim_buf_set_lines(0, 0, -1, false, { "開始", "toukyou" })
+vim.api.nvim_feedkeys(vim.keycode("/toukyou<C-c>"), "mx", false)
+local settled = false
+vim.schedule(function() settled = true end)
+assert(vim.wait(1000, function() return settled end), "scheduled preview work did not finish")
+assert(#notices == 0, "preview must not notify on conversion failure")
+vim.api.nvim_feedkeys(vim.keycode("/toukyou<CR>"), "mx", false)
+assert(vim.wait(1000, function() return #notices == 1 end), "Enter must notify on conversion failure")
+assert(vim.fn.getreg("/") == "toukyou" and vim.fn.line(".") == 2, "failed conversion must search the original")

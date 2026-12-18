@@ -3,6 +3,14 @@ if vim.fn.has("nvim-0.12") == 0 or vim.g.loaded_goda_migemo then
 end
 vim.g.loaded_goda_migemo = true
 
+for _, option in ipairs({ "goda_migemo_incsearch", "goda_migemo_hlsearch", "goda_migemo_wrapscan" }) do
+  if vim.g[option] == nil then
+    vim.g[option] = false
+  end
+end
+
+local incsearch = require("goda_migemo.incsearch")
+
 vim.api.nvim_create_user_command("GodaMigemoJump", function(args)
   require("goda_migemo").jump({ input = args.args })
 end, { nargs = "*" })
@@ -269,6 +277,25 @@ local function execute_search(search)
   vim.fn.setreg("/", search.expression)
   last_search = { original = search.original, expression = search.expression }
   register_repeat_mappings()
+  if search.preview then
+    vim.cmd("let v:searchforward = " .. (search.direction == "/" and 1 or 0))
+    vim.cmd("let v:hlsearch = 1")
+    local hit = search.preview.selected
+    if hit then
+      local position = { hit.row, hit.col }
+      if search.operator then
+        vim.keymap.set("o", change_motion, function()
+          vim.keymap.del("o", change_motion)
+          vim.api.nvim_win_set_cursor(0, position)
+        end)
+        vim.api.nvim_feedkeys(search.operator .. vim.keycode(change_motion), "im", false)
+      else
+        vim.api.nvim_win_set_cursor(0, position)
+      end
+    end
+    display_search(search.direction .. search.original, hit and "" or "Pattern not found")
+    return
+  end
   local previous_error = vim.v.errmsg
   vim.v.errmsg = ""
   local eventignore = vim.o.eventignore
@@ -317,22 +344,25 @@ end
 local function convert_search()
   local direction = vim.fn.getcmdtype()
   local original = vim.fn.getcmdline()
+  local preview = incsearch.preview()
   if pending_pre then
-    if pending_pre.original == original then
+    if pending_pre.original == original and pending_pre.preview == preview then
       return true
     end
     vim.api.nvim_del_autocmd(pending_pre.id)
     pending_pre = nil
   end
-  local expression = require("goda_migemo").convert()
+  local expression = preview and preview.expression or require("goda_migemo").convert()
   if not expression then
     return false
   end
   local count = vim.v.count
   local prefix = count > 0 and tostring(count) or ""
-  local change
+  local change, operator
   if operator_mode then
-    if vim.v.operator == "c" then
+    if preview then
+      operator = '"' .. vim.v.register .. vim.v.operator .. operator_mode
+    elseif vim.v.operator == "c" then
       change = '"' .. vim.v.register .. "c" .. operator_mode
     else
       prefix = '"' .. vim.v.register .. prefix .. vim.v.operator .. operator_mode
@@ -355,19 +385,20 @@ local function convert_search()
           vim.keymap.set({ "n", "x" }, execute, function()
             vim.keymap.del({ "n", "x" }, execute)
             execute_search({ direction = direction, original = original, expression = expression,
-              prefix = prefix, change = change })
+              prefix = prefix, change = change, preview = preview, operator = operator })
           end)
           vim.api.nvim_feedkeys(vim.keycode(execute), "im", false)
         end,
       })
     end,
   })
-  pending_pre = { id = id, original = original }
+  pending_pre = { id = id, original = original, preview = preview }
   return true
 end
 
 vim.api.nvim_create_autocmd("CmdlineEnter", {
   callback = function()
+    incsearch.start(vim.fn.getcmdtype(), vim.v.event.cmdlevel)
     cancel_repeat_display()
     if pending_pre then
       vim.api.nvim_del_autocmd(pending_pre.id)
@@ -380,6 +411,36 @@ vim.api.nvim_create_autocmd("CmdlineEnter", {
     converted = nil
   end,
 })
+
+vim.api.nvim_create_autocmd("CmdlineChanged", {
+  pattern = { "/", "?" },
+  callback = incsearch.update,
+})
+
+vim.api.nvim_create_autocmd("CmdlineLeave", {
+  callback = function()
+    local event = vim.v.event
+    incsearch.finish(event.cmdlevel, event.abort == true or event.abort == 1)
+  end,
+})
+
+for key, step in pairs({ ["<C-g>"] = 1, ["<C-t>"] = -1 }) do
+  local code = vim.keycode(key)
+  local mapped = false
+  for _, mapping in ipairs(vim.api.nvim_get_keymap("c")) do
+    if mapping.lhsraw == code or mapping.lhsrawalt == code then
+      mapped = true
+      break
+    end
+  end
+  if not mapped then
+    local motion = step == 1 and "<Plug>(goda-migemo-next-match)" or "<Plug>(goda-migemo-previous-match)"
+    vim.keymap.set("c", motion, function() incsearch.move(step) end)
+    vim.keymap.set("c", key, function()
+      return incsearch.preview() and motion or code
+    end, { expr = true })
+  end
+end
 
 local plug = "<Plug>(goda-migemo-convert)"
 vim.keymap.set("c", plug, convert_search)
