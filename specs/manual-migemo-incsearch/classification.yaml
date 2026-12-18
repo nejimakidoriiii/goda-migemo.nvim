@@ -1,0 +1,289 @@
+# 全 false セルの根拠を各行に記す。選定は製品要件の追加ではない。
+REQ-001:
+  text: I の既定値は false
+  gherkin: true
+  quint: false # 静的な既定設定であり、入力遷移ではない
+  alloy: false # エンティティ間の構造制約ではない
+  lean: false # 任意領域の証明を必要とする承認要求はない
+REQ-002:
+  text: H の既定値は false
+  gherkin: true
+  quint: false # 静的な既定設定であり、入力遷移ではない
+  alloy: false # エンティティ間の構造制約ではない
+  lean: false # 一般証明の必要性は指定されていない
+REQ-003:
+  text: W の既定値は false
+  gherkin: true
+  quint: false # 静的な既定設定であり、入力遷移ではない
+  alloy: false # 構造制約ではない
+  lean: false # 一般証明の必要性は指定されていない
+REQ-004:
+  text: 標準設定を変更しない
+  gherkin: true
+  quint: false # 標準エディタ設定の実測で検証する
+  alloy: false # 構造制約ではない
+  lean: false # 設定保存の一般証明は要求されていない
+REQ-005:
+  text: 専用設定の判断は標準設定から独立
+  gherkin: true
+  quint: false # 標準設定との相反は実装検証と PICT で扱う
+  alloy: false # 設定条件であり構造制約ではない
+  lean: false # 一般証明の必要性は指定されていない
+REQ-006:
+  text: I 無効なら従来動作
+  gherkin: true
+  quint: false # 標準プレビューとの比較は実エディタで行う
+  alloy: false # 構造制約ではない
+  lean: false # 完全互換の一般証明は対象外
+REQ-007:
+  text: Active だけ専用プレビュー
+  gherkin: true
+  quint: true # Input から Active と Native を区別する
+  alloy: false # 状態遷移として表現できる
+  lean: false # 有界検査を超える証明要求はない
+REQ-008:
+  text: 確定時と同じ Converted
+  gherkin: true
+  quint: false # 変換式と正規表現の意味は抽象候補集合に含めない
+  alloy: false # 文字列変換であり構造制約ではない
+  lean: false # 変換器の一般証明は今回の範囲外
+REQ-009:
+  text: 現在バッファ全体を探索
+  gherkin: true
+  quint: false # 画面外を含む実バッファ範囲は実装検証で扱う
+  alloy: false # バッファ間の関係制約ではない
+  lean: false # 範囲の一般証明は要求されていない
+REQ-010:
+  text: 順方向の初回最寄り
+  gherkin: true
+  quint: true # input が origin より大きい最寄りを選ぶ
+  alloy: false # 順序付き探索は遷移で表現できる
+  lean: false # 任意候補数の証明は要求されていない
+REQ-011:
+  text: 逆方向の初回最寄り
+  gherkin: true
+  quint: true # input が origin より小さい最寄りを選ぶ
+  alloy: false # 順序付き探索は遷移で表現できる
+  lean: false # 任意候補数の証明は要求されていない
+REQ-012:
+  text: 実カーソルを一致先頭へ移す
+  gherkin: true
+  quint: true # cursor と selected の一致を検査する
+  alloy: false # 状態変数間の安全条件で表現できる
+  lean: false # 座標変換の一般証明は要求されていない
+REQ-013:
+  text: selected を一時強調
+  gherkin: true
+  quint: true # selectedHL と selected を照合する
+  alloy: false # セッション内の状態条件で表現できる
+  lean: false # 描画の一般証明は対象外
+REQ-014:
+  text: H 有効なら他の一致を別色で一時強調
+  gherkin: true
+  quint: true # othersHL の対象集合を検査し、色は実装検証する
+  alloy: false # 一時状態の集合演算で表現できる
+  lean: false # 色と描画の一般証明は対象外
+REQ-015:
+  text: H 無効なら他の一致を一時強調しない
+  gherkin: true
+  quint: true # H 無効時の othersHL が空である
+  alloy: false # 一時状態の集合条件で表現できる
+  lean: false # 一般証明の必要性は指定されていない
+REQ-016:
+  text: 入力中は Original
+  gherkin: true
+  quint: false # 実際の検索欄表示を検証する
+  alloy: false # 文字列表示であり構造制約ではない
+  lean: false # 表示の一般証明は要求されていない
+REQ-017:
+  text: Ctrl-G は増加方向
+  gherkin: true
+  quint: true # moveG の前後の選択順を検査する
+  alloy: false # 状態遷移として表現できる
+  lean: false # 任意長操作列の証明は要求されていない
+REQ-018:
+  text: Ctrl-T は減少方向
+  gherkin: true
+  quint: true # moveT の前後の選択順を検査する
+  alloy: false # 状態遷移として表現できる
+  lean: false # 任意長操作列の証明は要求されていない
+REQ-019:
+  text: 編集は origin から再選択
+  gherkin: true
+  quint: true # edit の基準が途中の selected にならないことを検査する
+  alloy: false # 状態遷移として表現できる
+  lean: false # 一般証明の必要性は指定されていない
+REQ-020:
+  text: 基準位置の一致は一巡まで除外
+  gherkin: true
+  quint: true # 厳密な大小比較と折り返しを区別する
+  alloy: false # 順序付き探索の遷移で表現できる
+  lean: false # 任意候補数の証明は要求されていない
+REQ-021:
+  text: W 有効時だけ折り返す
+  gherkin: true
+  quint: true # 方向側候補なしの分岐を W で分ける
+  alloy: false # 設定付き遷移として表現できる
+  lean: false # 一般証明の必要性は指定されていない
+REQ-022:
+  text: 初回移動先なしは origin
+  gherkin: true
+  quint: true # input の移動先なし分岐を検査する
+  alloy: false # 状態遷移として表現できる
+  lean: false # 一般証明の必要性は指定されていない
+REQ-023:
+  text: キー移動先なしは現在位置
+  gherkin: true
+  quint: true # moveG と moveT の移動先なし分岐を検査する
+  alloy: false # 状態遷移として表現できる
+  lean: false # 一般証明の必要性は指定されていない
+REQ-024:
+  text: 未選択キー移動は origin
+  gherkin: true
+  quint: true # selected がない前提からのキー移動を検査する
+  alloy: false # 状態遷移として表現できる
+  lean: false # 一般証明の必要性は指定されていない
+REQ-025:
+  text: 一致ゼロは origin
+  gherkin: true
+  quint: true # 空集合への edit で cursor を復元する
+  alloy: false # 状態遷移として表現できる
+  lean: false # 一般証明の必要性は指定されていない
+REQ-026:
+  text: 一致ゼロは選択解除
+  gherkin: true
+  quint: true # matches が空なら selected がない
+  alloy: false # 状態条件として表現できる
+  lean: false # 一般証明の必要性は指定されていない
+REQ-027:
+  text: 一致ゼロは一時強調解除
+  gherkin: true
+  quint: true # 空集合時の selectedHL と othersHL を検査する
+  alloy: false # 状態条件として表現できる
+  lean: false # 一般証明の必要性は指定されていない
+REQ-028:
+  text: Enter は選択位置で確定
+  gherkin: true
+  quint: true # confirm の前後で cursor が変わらない
+  alloy: false # 状態遷移として表現できる
+  lean: false # 一般証明の必要性は指定されていない
+REQ-029:
+  text: 未選択 Enter は失敗して位置維持
+  gherkin: true
+  quint: true # 未選択の confirm が選択や移動をしない
+  alloy: false # 状態遷移として表現できる
+  lean: false # 一般証明の必要性は指定されていない
+REQ-030:
+  text: Enter は Converted を履歴へ保存
+  gherkin: true
+  quint: false # 検索履歴への実際の保存を実装検証する
+  alloy: false # 保存結果であり構造制約ではない
+  lean: false # 履歴の一般証明は要求されていない
+REQ-031:
+  text: Enter は Converted を検索レジスタへ保存
+  gherkin: true
+  quint: false # 実レジスタへの保存を実装検証する
+  alloy: false # 保存結果であり構造制約ではない
+  lean: false # レジスタの一般証明は要求されていない
+REQ-032:
+  text: 確定結果は Original
+  gherkin: true
+  quint: false # 表示結果を実エディタで検証する
+  alloy: false # 文字列表示であり構造制約ではない
+  lean: false # 描画の一般証明は対象外
+REQ-033:
+  text: 取消は確定しない
+  gherkin: true
+  quint: true # cancel は Confirmed ではなく Cancelled へ進む
+  alloy: false # 状態遷移として表現できる
+  lean: false # 一般証明の必要性は指定されていない
+REQ-034:
+  text: 取消は origin を復元
+  gherkin: true
+  quint: true # cancel 後の cursor を検査する
+  alloy: false # 状態遷移として表現できる
+  lean: false # 一般証明の必要性は指定されていない
+REQ-035:
+  text: 取消は originView を復元
+  gherkin: true
+  quint: true # 抽象 view の取消時の復元を検査する
+  alloy: false # 状態遷移として表現できる
+  lean: false # 標準描画の完全再現は対象外
+REQ-036:
+  text: 終了時は一時状態解除
+  gherkin: true
+  quint: true # Confirmed と Cancelled の一時状態を検査する
+  alloy: false # 状態条件として表現できる
+  lean: false # 一般証明の必要性は指定されていない
+REQ-037:
+  text: 確定後の強調は標準設定
+  gherkin: true
+  quint: false # 標準強調の制御は実エディタで検証する
+  alloy: false # エディタ動作であり構造制約ではない
+  lean: false # 標準描画の一般証明は対象外
+REQ-038:
+  text: n と N は元の検索方向と標準設定
+  gherkin: true
+  quint: false # 標準の繰り返し検索との比較は実装検証する
+  alloy: false # エディタ動作であり構造制約ではない
+  lean: false # 標準検索の完全互換証明は対象外
+REQ-039:
+  text: 既存マッピングを上書きしない
+  gherkin: true
+  quint: false # 実マッピングの定義と実行効果を観測する
+  alloy: false # マッピングの所有構造を追加する要求ではない
+  lean: false # 一般証明の必要性は指定されていない
+REQ-040:
+  text: 未割り当ての両キーだけ Active 中に切り替える
+  gherkin: true
+  quint: true # moveG と moveT の Active ガードを検査する
+  alloy: false # ガード付き遷移として表現できる
+  lean: false # 一般証明の必要性は指定されていない
+REQ-041:
+  text: Ctrl-J は origin から未変換検索
+  gherkin: true
+  quint: false # 未変換標準検索は実エディタで観測する
+  alloy: false # エディタ動作であり構造制約ではない
+  lean: false # 標準検索の一般証明は対象外
+REQ-042:
+  text: 空入力は一時状態を解除して標準動作
+  gherkin: true
+  quint: true # fallback の理由 empty と解除を検査する
+  alloy: false # 状態遷移として表現できる
+  lean: false # 一般証明の必要性は指定されていない
+REQ-043:
+  text: 対象外は一時状態を解除して標準動作
+  gherkin: true
+  quint: true # fallback の理由 excluded と解除を検査する
+  alloy: false # 状態遷移として表現できる
+  lean: false # 一般証明の必要性は指定されていない
+REQ-044:
+  text: 変換失敗は一時状態を解除して標準動作
+  gherkin: true
+  quint: true # fallback の理由 failure と解除を検査する
+  alloy: false # 状態遷移として表現できる
+  lean: false # 一般証明の必要性は指定されていない
+REQ-045:
+  text: 入力中の失敗通知抑制
+  gherkin: true
+  quint: false # 通知の発生時点を実装検証する
+  alloy: false # 通知であり構造制約ではない
+  lean: false # 一般証明の必要性は指定されていない
+REQ-046:
+  text: 確定時の失敗通知維持
+  gherkin: true
+  quint: false # 通知の発生時点を実装検証する
+  alloy: false # 通知であり構造制約ではない
+  lean: false # 一般証明の必要性は指定されていない
+REQ-047:
+  text: 確定時失敗は Original で検索
+  gherkin: true
+  quint: false # 原文による標準検索の実行結果を検証する
+  alloy: false # エディタ動作であり構造制約ではない
+  lean: false # 一般証明の必要性は指定されていない
+REQ-048:
+  text: 回数指定は従来動作
+  gherkin: true
+  quint: false # 専用プレビュー外の回帰として実装検証する
+  alloy: false # 回数指定は構造制約ではない
+  lean: false # 一般証明の必要性は指定されていない

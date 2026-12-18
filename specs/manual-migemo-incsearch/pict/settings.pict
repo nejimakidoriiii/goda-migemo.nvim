@@ -1,0 +1,9 @@
+# REQ-004 REQ-005 REQ-006 REQ-007 REQ-014 REQ-015 REQ-021 REQ-037 REQ-038
+# 全割当てが実現可能。無効な専用設定も除外しない。
+I: Off, On
+H: Off, On
+W: Off, On
+StdI: Off, On
+StdH: Off, On
+StdW: Off, On
+Direction: Forward, Backward
