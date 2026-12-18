@@ -1,0 +1,8 @@
+# REQ-004 REQ-007 REQ-008 REQ-009 REQ-011 REQ-012
+# 全8設定を両方向で検査する。実現不能な組み合わせはない。
+direction: forward, backward
+incsearch: off, on
+hlsearch: off, on
+wrapscan: off, on
+
+{ direction, incsearch, hlsearch, wrapscan } @ 4

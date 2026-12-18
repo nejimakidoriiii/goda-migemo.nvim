@@ -1,0 +1,156 @@
+REQ-001:
+  text: 旧設定を初期化しない
+  gherkin: true
+  quint: false # 起動後の変数の有無と参照箇所で検査する。プレビュー状態遷移ではない。
+  alloy: false # エンティティ間の構造制約ではない。
+  lean: false # 任意領域の証明を要求していない。
+REQ-002:
+  text: 旧設定を参照せず値を無視する
+  gherkin: true
+  quint: false # 旧設定との競合を外部観測と静的検査で確認する。モデルに不要な依存を導入しない。
+  alloy: false # 構造上の多重度や関係制約ではない。
+  lean: false # 一般的な証明を必要とする承認済みの根拠がない。
+REQ-003:
+  text: 旧設定廃止の警告を出さない
+  gherkin: true
+  quint: false # 起動と検索での通知の観測で検査する。
+  alloy: false # 関係構造を制限しない。
+  lean: false # 警告の有無を観測する要求である。
+REQ-004:
+  text: 検索開始時に標準3項目を取得する
+  gherkin: true
+  quint: true
+  alloy: false # 設定取得の前後を状態遷移で表す。
+  lean: false # 有限設定と操作順の検査で扱い、無限列の証明は要求されていない。
+REQ-005:
+  text: 途中変更は次の検索から反映する
+  gherkin: true
+  quint: true
+  alloy: false # 履歴依存の要求であり、構造制約ではない。
+  lean: false # 一般的な証明を必要とする承認済みの根拠がない。
+REQ-006:
+  text: 標準3項目を書き換えない
+  gherkin: true
+  quint: true
+  alloy: false # 操作前後で設定を比較する。
+  lean: false # 実装の代入と操作前後の観測で検査し、証明は要求されていない。
+REQ-007:
+  text: incsearch がオンなら入力更新で最寄りの Migemo 一致を選ぶ
+  gherkin: true
+  quint: true
+  alloy: false # 順序と候補選択を遷移で表す。
+  lean: false # 任意バッファに対する数学的証明は要求されていない。
+REQ-008:
+  text: 選択した一致は hlsearch にかかわらず強調する
+  gherkin: true
+  quint: true
+  alloy: false # 状態に対応する表示条件である。
+  lean: false # 表示と有限条件の観測で検査する。
+REQ-009:
+  text: incsearch がオフなら Migemo プレビューを行わない
+  gherkin: true
+  quint: true
+  alloy: false # プレビュー禁止の遷移条件である。
+  lean: false # 有限条件と入力操作で検査する。
+REQ-010:
+  text: incsearch がオフでも Enter 時の変換を維持する
+  gherkin: true
+  quint: false # 標準確定経路の変換と移動を実装検証で扱う。モデルはプレビューの確定だけを扱う。
+  alloy: false # エンティティ間の関係ではない。
+  lean: false # 既存の変換契約を観測して検査する。
+REQ-011:
+  text: 他一致強調は開始時 hlsearch だけで決め nohlsearch 直後も有効
+  gherkin: true
+  quint: true
+  alloy: false # 表示の状態条件で表せる。
+  lean: false # オプションと一時的な表示抑止の独立性を有限条件で検査する。
+REQ-012:
+  text: 折り返しは開始時 wrapscan に従う
+  gherkin: true
+  quint: true
+  alloy: false # 候補移動の遷移条件である。
+  lean: false # 境界と有限設定の検査で扱う。
+REQ-013:
+  text: 未割り当て Ctrl-G の次一致への移動を維持する
+  gherkin: true
+  quint: true
+  alloy: false # 次候補への遷移で表す。
+  lean: false # 任意操作列の証明は要求されていない。
+REQ-014:
+  text: 未割り当て Ctrl-T の前一致への移動を維持する
+  gherkin: true
+  quint: true
+  alloy: false # 前候補への遷移で表す。
+  lean: false # 任意操作列の証明は要求されていない。
+REQ-015:
+  text: Enter で選択位置を確定する動作を維持する
+  gherkin: true
+  quint: true
+  alloy: false # 確定前後の位置を比較する。
+  lean: false # 遷移と実装の観測で検査する。
+REQ-016:
+  text: Esc で開始位置と表示範囲を復元する動作を維持する
+  gherkin: true
+  quint: true
+  alloy: false # 取消前後の状態で表す。
+  lean: false # 有界操作列と画面観測で検査する。
+REQ-017:
+  text: Ctrl-C で開始位置と表示範囲を復元する動作を維持する
+  gherkin: true
+  quint: true
+  alloy: false # 取消前後の状態で表す。
+  lean: false # 有界操作列と画面観測で検査する。
+REQ-018:
+  text: 回数指定検索の扱いを変更しない
+  gherkin: true
+  quint: false # 回数ありと回数なしは異なる経路。前者は既存試験との比較で扱う。
+  alloy: false # 関係構造ではない。
+  lean: false # 回数境界の比較を要求しており、証明ではない。
+REQ-019:
+  text: 他の設定の意味を変更しない
+  gherkin: true
+  quint: false # 既存設定を含む回帰比較で検査する。今回の状態モデルの対象外。
+  alloy: false # 構造制約を追加しない。
+  lean: false # 一般的な証明を必要とする根拠がない。
+REQ-020:
+  text: Migemo 変換規則を変更しない
+  gherkin: true
+  quint: false # 変換器の規則は既存試験との比較で扱い、位置選択のモデルに複製しない。
+  alloy: false # 関係構造ではない。
+  lean: false # 変換器の数学的な証明は要求されていない。
+REQ-021:
+  text: 指定した設定連動以外の操作の意味を変更しない
+  gherkin: true
+  quint: false # 本モデル外の操作は対応する既存試験との回帰比較で扱う。
+  alloy: false # エンティティ間の構造制約ではない。
+  lean: false # 一般的な証明を必要とする根拠がない。
+REQ-022:
+  text: README を標準設定に従う現行仕様にする
+  gherkin: true
+  quint: false # 文書内容の静的照合である。
+  alloy: false # 関係構造ではない。
+  lean: false # 文書の整合確認に証明は不要。
+REQ-023:
+  text: README に移行手順を記載しない
+  gherkin: true
+  quint: false # 文書内容の静的照合である。
+  alloy: false # 関係構造ではない。
+  lean: false # 文書の整合確認に証明は不要。
+REQ-024:
+  text: CHANGELOG の過去の記載を残す
+  gherkin: true
+  quint: false # 文書差分の照合である。
+  alloy: false # 関係構造ではない。
+  lean: false # 文書差分で検査できる。
+REQ-025:
+  text: Unreleased に廃止と変更を追記する
+  gherkin: true
+  quint: false # 文書内容の静的照合である。
+  alloy: false # 関係構造ではない。
+  lean: false # 文書内容の照合に証明は不要。
+REQ-026:
+  text: 旧設定に関する試験の前提を更新する
+  gherkin: true
+  quint: false # 試験の前提と期待値の静的照合である。
+  alloy: false # 関係構造ではない。
+  lean: false # 試験内容の照合に証明は不要。
