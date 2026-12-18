@@ -1,0 +1,147 @@
+# true は本タスクで生成する形式。試験の義務は verification.md で直接規定する。
+# 全 REQ の alloy=false: 新しいエンティティ構造・多重度ではなく表示遷移または検証の義務。
+# 全 REQ の lean=false: 任意長・任意値の定理証明を求める承認済み要求はない。
+REQ-001:
+  text: 編集直後の Selected を現在の検索語と既存設定に一致させる
+  gherkin: true # 入力後の選択色を観察する。
+  quint: true # 編集前の表示を編集後の表示へ更新する。
+  alloy: false # 構造制約ではない。
+  lean: false # 一般証明の指定はない。
+REQ-002:
+  text: 編集直後の Other を現在の検索語と既存設定に一致させる
+  gherkin: true # H の両値で他の一致の色を観察する。
+  quint: true # 編集後の一致位置と H で表示が変わる。
+  alloy: false # 構造制約ではない。
+  lean: false # 一般証明の指定はない。
+REQ-003:
+  text: NoMatch の更新直後に古い Migemo の強調を消す
+  gherkin: true # 古い位置の表示を観察する。
+  quint: true # 一致ありから強調なしへの遷移を扱う。
+  alloy: false # 構造制約ではない。
+  lean: false # 一般証明の指定はない。
+REQ-004:
+  text: Excluded の更新直後に古い Migemo の強調を消す
+  gherkin: true # 対象外へ編集した直後の表示を観察する。
+  quint: true # 一致ありから標準経路への遷移を扱う。
+  alloy: false # 構造制約ではない。
+  lean: false # 一般証明の指定はない。
+REQ-005:
+  text: Excluded 後の標準検索表示を妨げない
+  gherkin: true # 標準対照の表示と比較する。
+  quint: true # 専用表示解除後の標準表示を保持する。
+  alloy: false # 構造制約ではない。
+  lean: false # 一般証明の指定はない。
+REQ-006:
+  text: ローマ字判定を変更しない
+  gherkin: true # 変換対象と対象外の外部動作を旧版と比較する。
+  quint: false # 判定器を再実装せず入力クラスとして抽象化する。
+  alloy: false # 構造制約ではない。
+  lean: false # 判定器の一般証明は求められていない。
+REQ-007:
+  text: 辞書展開を変更しない
+  gherkin: true # 同じ固定辞書の検索結果を旧版と比較する。
+  quint: false # 正規表現生成はモデルの対象外とする。
+  alloy: false # 構造制約ではない。
+  lean: false # 展開器の一般証明は求められていない。
+REQ-008:
+  text: 検索設定の仕様を変更しない
+  gherkin: true # 設定の実効動作と変更前後を観察する。
+  quint: false # H と Direction を固定前提とし設定の全動作は回帰試験で扱う。
+  alloy: false # 構造制約ではない。
+  lean: false # 一般証明の指定はない。
+REQ-009:
+  text: 候補移動の仕様を変更しない
+  gherkin: true # 選択位置と色の切り替わりを観察する。
+  quint: false # 候補順序の再モデル化は本表示修正の範囲外。
+  alloy: false # 構造制約ではない。
+  lean: false # 一般証明の指定はない。
+REQ-010:
+  text: 確定の仕様を変更しない
+  gherkin: true # 確定位置と成功・失敗を旧版と比較する。
+  quint: false # 終了の全仕様は既存試験で回帰確認する。
+  alloy: false # 構造制約ではない。
+  lean: false # 一般証明の指定はない。
+REQ-011:
+  text: 取消の仕様を変更しない
+  gherkin: true # 位置と表示範囲の復元を観察する。
+  quint: false # 終了の全仕様は既存試験で回帰確認する。
+  alloy: false # 構造制約ではない。
+  lean: false # 一般証明の指定はない。
+REQ-012:
+  text: 再描画要求を SearchWindow に限定する
+  gherkin: false # 呼び出し対象の内部制約であり色だけでは判定できない。
+  quint: true # 2窓を個別のキーで区別し要求先集合を制限する。
+  alloy: false # 既存の窓の構造ではなく操作対象を制限する。
+  lean: false # 一般証明の指定はない。
+REQ-013:
+  text: 全画面の強制再描画を導入しない
+  gherkin: false # 内部の再描画要求を検査する制約。
+  quint: true # 編集遷移の全画面強制フラグを禁止する。
+  alloy: false # 構造制約ではない。
+  lean: false # 一般証明の指定はない。
+REQ-014:
+  text: 追加の変換を導入しない
+  gherkin: false # 呼び出し差分を内部観測する制約。
+  quint: true # 編集に追加された変換の件数をゼロに保つ契約。
+  alloy: false # 構造制約ではない。
+  lean: false # 一般証明の指定はない。
+REQ-015:
+  text: 追加の検索を導入しない
+  gherkin: false # 呼び出し差分を内部観測する制約。
+  quint: true # 編集に追加された検索の件数をゼロに保つ契約。
+  alloy: false # 構造制約ではない。
+  lean: false # 一般証明の指定はない。
+REQ-016:
+  text: 入力ごとの新たなタイマーを導入しない
+  gherkin: false # 時間の長短ではなく処理の導入を検査する。
+  quint: true # 編集に追加されたタイマーをゼロに保つ契約。
+  alloy: false # 構造制約ではない。
+  lean: false # 一般証明の指定はない。
+REQ-017:
+  text: 入力ごとの新たな遅延処理を導入しない
+  gherkin: false # 時間の長短ではなく処理の導入を検査する。
+  quint: true # 編集に追加された遅延処理をゼロに保つ契約。
+  alloy: false # 構造制約ではない。
+  lean: false # 一般証明の指定はない。
+REQ-018:
+  text: 埋め込み UI のセルの色を自動判定する回帰テストを必須とする
+  gherkin: false # 製品動作でなく検証義務。verification.md の観測契約で直接検査する。
+  quint: false # 試験器を製品の状態モデルへ含めない。
+  alloy: false # 試験器の構造モデルは要求されていない。
+  lean: false # 試験器の証明は要求されていない。
+REQ-019:
+  text: 回帰テストの入力後に試験側から再描画を強制しない
+  gherkin: false # 検証義務。verification.md で入力後の禁止操作を規定する。
+  quint: false # 試験手順を製品の状態モデルへ含めない。
+  alloy: false # 構造制約ではない。
+  lean: false # 試験手順の証明は要求されていない。
+REQ-020:
+  text: 回帰テストの修正前失敗と修正後成功を示す
+  gherkin: false # 検証義務。verification.md で前後の証拠を規定する。
+  quint: false # 抽象モデルの成功を製品の前後試験に代用しない。
+  alloy: false # 構造制約ではない。
+  lean: false # 製品の前後試験を定理証明に代用しない。
+REQ-021:
+  text: 浅草の既知の再現例を必須検証に含める
+  gherkin: false # 検証義務。verification.md の固定再現ケースで具体化する。
+  quint: false # 特定辞書と文字列は抽象表示モデルに含めない。
+  alloy: false # 構造制約ではない。
+  lean: false # 個別再現は証明義務ではない。
+REQ-022:
+  text: 指定された表示条件の各違いを代表例で検証する
+  gherkin: false # 検証義務。verification.md と PICT により選定する。
+  quint: false # ケース選定を製品の状態モデルに含めない。
+  alloy: false # ケース選定の構造モデルは不要。
+  lean: false # ケース選定の証明は要求されていない。
+REQ-023:
+  text: 既存試験と性能検証を利用する
+  gherkin: false # 検証義務。verification.md に実行対象と限界を書く。
+  quint: false # 実測を抽象遷移で代替しない。
+  alloy: false # 構造制約ではない。
+  lean: false # 実測を定理証明で代替しない。
+REQ-024:
+  text: 同じ前提・遷移・観測結果の場合だけ必須検証を代替する
+  gherkin: false # 検証義務。verification.md に試験単位で代替可否を書く。
+  quint: false # 試験の同値性を製品モデルの前提にしない。
+  alloy: false # 試験の構造モデルは不要。
+  lean: false # 試験間の一般同値証明は要求されていない。

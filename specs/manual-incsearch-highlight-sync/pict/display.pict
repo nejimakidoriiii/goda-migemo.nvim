@@ -1,0 +1,8 @@
+# REQ-001 REQ-002 REQ-003 REQ-004 REQ-005 REQ-022
+# 全水準の組は試験データを個別に構成できる。禁止組は設けない。
+Direction: Forward, Backward
+Edit: Add, Delete, Replace
+Outcome: MatchB, NoMatch, Excluded
+H: Off, On
+Prior: Initial, Moved
+OtherWindow: SameBuffer, DifferentBuffer
