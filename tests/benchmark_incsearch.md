@@ -3,12 +3,12 @@
 From the repository root, with Go, Neovim and a local `goda.vim` checkout:
 
 ```sh
-bash tests/benchmark_incsearch.sh /absolute/path/to/goda.vim > incsearch-results.jsonl
+bash tests/benchmark_incsearch.sh /absolute/path/to/goda.vim "$BASELINE_REF" > incsearch-results.jsonl
 ```
 
-The default baseline is `a41c02450b02a40ce35c4bc050e06ab27892f12c`; the second argument can select a different baseline. The comparison uses the current worktree, including uncommitted files. Record the worktree revision and diff with results. An optional third argument selects case IDs by substring for diagnostics; omit it to run the required matrix. Run on an otherwise idle machine.
+Set `BASELINE_REF` to a revision that already follows the standard search options. Use the benchmark harness from the corresponding revision when comparing historical versions that require dedicated search settings. The comparison uses the current worktree, including uncommitted files. Record the worktree revision and diff with results. An optional third argument selects case IDs by substring for diagnostics; omit it to run the required matrix. Run on an otherwise idle machine.
 
-Both sides use the same Neovim executable, Go binary built once, dictionary generated from `tests/fixtures/migemo.tsv`, and `goda.vim` checkout. Each sample uses a fresh isolated HOME and XDG configuration, an 80×24 embedded UI, no vimrc or ShaDa, dedicated incremental search on, all three standard search options off, dedicated wrap off, and no `c` in `cpoptions`. Both sides set the same colors and vary dedicated highlighting as specified by the case.
+Both sides use the same Neovim executable, Go binary built once, dictionary generated from `tests/fixtures/migemo.tsv`, and `goda.vim` checkout. Each sample uses a fresh isolated HOME and XDG configuration, an 80×24 embedded UI, no vimrc or ShaDa, `incsearch` on, `wrapscan` off, and no `c` in `cpoptions`. Both sides set the same colors and vary `hlsearch` as specified by the case.
 
 The matrix includes PC-01–PC-11 and the B-S, B-D and B-X groups in `specs/manual-migemo-incsearch-performance/verification.md`. Rows with identical size, distance, density, direction, highlighting, operation and expression share the same fixture and operation; their IDs are printed together. Near means one line away, far means one quarter of the buffer away, and absent means no matches (density is not applicable). Sparse and dense fixtures keep the distance to the target constant. The dense region extends from the target to the corresponding buffer edge. B-S varies size and distance without other match highlighting; B-D varies density and highlighting at fixed distance. B-X retains the interactions between direction, highlighting, operation and expression at a million lines with dense, near matches.
 

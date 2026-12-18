@@ -3,12 +3,6 @@ if vim.fn.has("nvim-0.12") == 0 or vim.g.loaded_goda_migemo then
 end
 vim.g.loaded_goda_migemo = true
 
-for _, option in ipairs({ "goda_migemo_incsearch", "goda_migemo_hlsearch", "goda_migemo_wrapscan" }) do
-  if vim.g[option] == nil then
-    vim.g[option] = false
-  end
-end
-
 local incsearch = require("goda_migemo.incsearch")
 
 vim.api.nvim_create_user_command("GodaMigemoJump", function(args)

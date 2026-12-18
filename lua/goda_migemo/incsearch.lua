@@ -63,7 +63,7 @@ end
 
 function M.start(direction, cmdlevel)
   level = cmdlevel
-  if (direction ~= "/" and direction ~= "?") or not vim.g.goda_migemo_incsearch or vim.v.count ~= 0 then
+  if (direction ~= "/" and direction ~= "?") or vim.v.count ~= 0 or not vim.o.incsearch then
     return
   end
   vim.api.nvim_set_hl(0, selected_group, { default = true, link = "IncSearch" })
@@ -73,8 +73,8 @@ function M.start(direction, cmdlevel)
     buf = vim.api.nvim_get_current_buf(),
     view = vim.fn.winsaveview(),
     direction = direction,
-    highlight = vim.g.goda_migemo_hlsearch,
-    wrap = vim.g.goda_migemo_wrapscan,
+    highlight = vim.o.hlsearch,
+    wrap = vim.o.wrapscan,
   }
 end
 
@@ -114,13 +114,11 @@ function M.update()
     session.other_match = vim.fn.matchadd(other_group, expression, 10, -1, { window = session.win })
   end
   select(session, preview, first)
-  if vim.o.incsearch then
-    vim.schedule(function()
-      if current() == session and session.preview == preview and vim.fn.getcmdline() == original then
-        place(session, preview.selected)
-      end
-    end)
-  end
+  vim.schedule(function()
+    if current() == session and session.preview == preview and vim.fn.getcmdline() == original then
+      place(session, preview.selected)
+    end
+  end)
 end
 
 function M.preview()
@@ -142,6 +140,7 @@ function M.move(step)
   if hit then
     select(session, preview, hit)
   end
+  vim.api.nvim__redraw({ win = session.win, valid = false, flush = false })
 end
 
 function M.finish(cmdlevel, abort)

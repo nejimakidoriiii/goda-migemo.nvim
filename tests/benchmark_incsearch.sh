@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-runtime=${1:?Usage: bash tests/benchmark_incsearch.sh /absolute/path/to/goda.vim [before-ref] [case-filter]}
-before=$(git rev-parse --verify "${2:-a41c02450b02a40ce35c4bc050e06ab27892f12c}^{commit}")
+runtime=${1:?Usage: bash tests/benchmark_incsearch.sh /absolute/path/to/goda.vim before-ref [case-filter]}
+before=$(git rev-parse --verify "${2:?Specify a baseline revision using standard search options}^{commit}")
 filter=${3-}
 test -f "$runtime/autoload/goda.vim"
 work=$(mktemp -d)

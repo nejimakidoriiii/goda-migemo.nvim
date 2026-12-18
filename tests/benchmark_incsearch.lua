@@ -141,11 +141,8 @@ local function measure(root, case)
       end
       vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
       vim.api.nvim_win_set_cursor(0, { origin, 0 })
-      vim.o.incsearch, vim.o.hlsearch, vim.o.wrapscan, vim.o.cpo = false, false, false, ""
+      vim.o.incsearch, vim.o.hlsearch, vim.o.wrapscan, vim.o.cpo = true, case.highlight, false, ""
       vim.o.scrolloff, vim.o.cursorline, vim.o.cursorcolumn = 0, false, false
-      vim.g.goda_migemo_incsearch = true
-      vim.g.goda_migemo_hlsearch = case.highlight
-      vim.g.goda_migemo_wrapscan = false
       vim.opt.runtimepath:prepend(vim.env.GODA_BENCH_RUNTIME)
       vim.opt.runtimepath:prepend(root)
       vim.g.goda_migemo_bin = vim.env.GODA_BENCH_BIN

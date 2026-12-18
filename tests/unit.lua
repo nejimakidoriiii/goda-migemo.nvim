@@ -96,6 +96,7 @@ assert(not pcall(rpc.pattern, "toukyou"), "a malformed Vim expression must not r
 vim.fn["goda#request"] = function()
   return "東京"
 end
+vim.o.incsearch = false
 vim.keymap.set("x", "N", "<Esc>")
 vim.cmd.runtime("plugin/goda_migemo.lua")
 vim.api.nvim_buf_set_lines(0, 0, -1, false, { "開始", "東京", "東京" })
@@ -126,9 +127,7 @@ vim.fn.setreg("/", "別")
 assert(repeat_key() == "N" and not handler and not shown, "a different pattern must use only the native key")
 vim.ui_attach, vim.ui_detach, vim.api.nvim_echo = attach, detach, echo
 
-vim.g.goda_migemo_incsearch = true
-vim.g.goda_migemo_wrapscan = true
-vim.o.incsearch = false
+vim.o.incsearch, vim.o.hlsearch, vim.o.wrapscan = true, false, true
 vim.api.nvim_win_set_cursor(0, { 1, 0 })
 local preview_positions = {}
 vim.keymap.set("c", "<F6>", function()
@@ -136,7 +135,7 @@ vim.keymap.set("c", "<F6>", function()
 end)
 vim.api.nvim_feedkeys(vim.keycode("/toukyou<F6><C-g><F6><C-g><F6><C-c>"), "mx", false)
 assert(vim.deep_equal(preview_positions, { { 2, 0 }, { 3, 0 }, { 2, 0 } }),
-  "dedicated session must select, move and wrap")
+  "search with incsearch and wrapscan enabled must select, move and wrap")
 assert(vim.deep_equal(vim.api.nvim_win_get_cursor(0), { 1, 0 }), "cancellation must restore the origin")
 assert(vim.fn.getreg("/") == "別", "preview and cancellation must preserve the last search")
 
