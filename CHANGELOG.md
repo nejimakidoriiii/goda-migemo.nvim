@@ -5,6 +5,17 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-18
+
+### Changed
+
+- 回数指定なしの Migemo プレビューは、検索開始時の Neovim 標準オプション `incsearch`・`hlsearch`・`wrapscan` に従います。検索中の変更は次回から反映します。
+- `incsearch` がオンなら、専用設定がなくても `/` と `?` で入力中に Migemo の検索結果をプレビューします。
+
+### Removed
+
+- 専用設定 `vim.g.goda_migemo_incsearch`、`vim.g.goda_migemo_hlsearch`、`vim.g.goda_migemo_wrapscan` を廃止しました。
+
 ## [0.2.1] - 2026-12-18
 
 ### Changed
@@ -31,7 +42,8 @@
 - `:GodaMigemoJump` で複数のウィンドウに表示された候補を検索し、ラベルのキーで移動できます。Migemo 変換の対象外の入力にはファジー照合を使います。
 - ジャンプの開始時に、レジスタの内容、カーソル位置の単語、前回の入力を検索語に指定できます。Lua からは `require("goda_migemo").jump()` で呼び出せます。
 
-[Unreleased]: https://github.com/nejimakidoriiii/goda-migemo.nvim/compare/v0.2.1...devel
+[Unreleased]: https://github.com/nejimakidoriiii/goda-migemo.nvim/compare/v0.3.0...devel
+[0.3.0]: https://github.com/nejimakidoriiii/goda-migemo.nvim/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/nejimakidoriiii/goda-migemo.nvim/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/nejimakidoriiii/goda-migemo.nvim/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/nejimakidoriiii/goda-migemo.nvim/tree/v0.1.0
