@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-19
+
+### Fixed
+
+- Migemo のインクリメンタル検索で、検索語を編集しても前の検索結果の強調表示が残ることがある不具合を修正しました。
+
 ## [0.3.0] - 2026-12-18
 
 ### Changed
@@ -42,7 +48,8 @@
 - `:GodaMigemoJump` で複数のウィンドウに表示された候補を検索し、ラベルのキーで移動できます。Migemo 変換の対象外の入力にはファジー照合を使います。
 - ジャンプの開始時に、レジスタの内容、カーソル位置の単語、前回の入力を検索語に指定できます。Lua からは `require("goda_migemo").jump()` で呼び出せます。
 
-[Unreleased]: https://github.com/nejimakidoriiii/goda-migemo.nvim/compare/v0.3.0...devel
+[Unreleased]: https://github.com/nejimakidoriiii/goda-migemo.nvim/compare/v0.3.1...devel
+[0.3.1]: https://github.com/nejimakidoriiii/goda-migemo.nvim/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/nejimakidoriiii/goda-migemo.nvim/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/nejimakidoriiii/goda-migemo.nvim/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/nejimakidoriiii/goda-migemo.nvim/compare/v0.1.0...v0.2.0
