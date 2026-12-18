@@ -102,6 +102,7 @@ function M.update()
       if not vim.o.incsearch then
         restore(session)
       end
+      vim.api.nvim__redraw({ win = session.win, valid = false })
     end
     return
   end
@@ -114,6 +115,7 @@ function M.update()
     session.other_match = vim.fn.matchadd(other_group, expression, 10, -1, { window = session.win })
   end
   select(session, preview, first)
+  vim.api.nvim__redraw({ win = session.win, valid = false })
   vim.schedule(function()
     if current() == session and session.preview == preview and vim.fn.getcmdline() == original then
       place(session, preview.selected)

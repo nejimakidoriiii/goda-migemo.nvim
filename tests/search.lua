@@ -4689,6 +4689,443 @@ function tests.incsearch_selected_and_other_match_render_different_colors()
   end, nil, redraw)
 end
 
+local highlight_colors = {
+  plain = 0x101010,
+  selected = 0x224466,
+  other = 0x664422,
+  native_selected = 0x226644,
+  native_other = 0x662244,
+}
+
+local function highlight_frames(height)
+  local rows, backgrounds = {}, {}
+  local frame, default_background
+  local serial = 0
+  local function redraw(events)
+    for _, event in ipairs(events) do
+      for i = 2, #event do
+        local args = event[i]
+        local grid, a, b, c, d, e, f = unpack(args)
+        if event[1] == "hl_attr_define" then
+          backgrounds[grid] = a.background
+        elseif event[1] == "default_colors_set" then
+          default_background = a
+        elseif event[1] == "grid_line" and grid == 1 then
+          local row, col, attr = a + 1, b + 1, 0
+          rows[row] = rows[row] or {}
+          for _, cell in ipairs(c) do
+            attr = cell[2] or attr
+            for _ = 1, cell[3] or 1 do
+              rows[row][col] = { cell[1], backgrounds[attr] or default_background }
+              col = col + 1
+            end
+          end
+        elseif event[1] == "grid_clear" and grid == 1 then
+          rows = {}
+        elseif event[1] == "grid_scroll" and grid == 1 then
+          local previous = vim.deepcopy(rows)
+          for row = a + 1, b do
+            rows[row] = rows[row] or {}
+            for col = c + 1, d do
+              local source = row + e
+              rows[row][col] = source > a and source <= b and previous[source]
+                and previous[source][col + f] or nil
+            end
+          end
+        elseif event[1] == "flush" and rows[height] then
+          local prompt = {}
+          for col, cell in ipairs(rows[height]) do
+            prompt[col] = cell[1]
+          end
+          serial = serial + 1
+          frame = { rows = vim.deepcopy(rows), prompt = table.concat(prompt):gsub(" +$", ""), serial = serial }
+        end
+      end
+    end
+  end
+  return function() return frame end, redraw
+end
+
+local function highlight_cells(text, prefix, color)
+  local cells = {}
+  local chars = vim.fn.split(text, [[\zs]])
+  for _, char in ipairs(chars) do
+    local bg = #cells < prefix and highlight_colors[color] or highlight_colors.plain
+    cells[#cells + 1] = { char, bg }
+    if vim.fn.strdisplaywidth(char) == 2 then
+      cells[#cells + 1] = { "", bg }
+    end
+  end
+  return cells
+end
+
+local function observe_highlight_edits(case, native)
+  local height = 24
+  local frame, redraw = highlight_frames(height)
+  local observations = {}
+  with_editor(function(exec, channel, request)
+    exec([[
+      local on, wrap, colors = ...
+      vim.o.incsearch, vim.o.hlsearch, vim.o.wrapscan = true, on, wrap
+      vim.o.laststatus, vim.o.showmode, vim.o.ruler = 0, false, false
+      vim.opt.shortmess:append("S")
+      for group, name in pairs({
+        Normal = "plain", GodaMigemoIncSearch = "selected", GodaMigemoSearch = "other",
+        IncSearch = "native_selected", Search = "native_other", CurSearch = "native_selected",
+      }) do
+        vim.api.nvim_set_hl(0, group, { fg = 0xffffff, bg = colors[name] })
+      end
+    ]], case.hlsearch, case.wrap == true, highlight_colors)
+    if not native then
+      enable(exec)
+    end
+    watch_search_changes(exec)
+    buffer(exec, case.lines, case.origin)
+    if case.nohlsearch then
+      exec([[
+        vim.fn.setreg("/", "東京")
+        vim.cmd.nohlsearch()
+        assert(vim.v.hlsearch == 0)
+      ]])
+    end
+    local win = exec([[return vim.api.nvim_get_current_win()]])
+    local other, other_lines
+    if case.other_window then
+      other_lines = case.other_window == "same" and case.lines or { "別窓|" }
+      win, other = split_search_window(exec, other_lines, case.other_window == "same")
+      if not native then
+        exec([[
+          _G.test_redraw_requests = {}
+          _G.test_edit_work = {}
+          local redraw = vim.api.nvim__redraw
+          vim.api.nvim__redraw = function(opts)
+            test_redraw_requests[#test_redraw_requests + 1] = opts
+            return redraw(opts)
+          end
+          local function observe(owner, name)
+            local original = owner[name]
+            owner[name] = function(...)
+              local query = vim.fn.getcmdline()
+              local work = test_edit_work[query] or {}
+              work[name] = (work[name] or 0) + 1
+              test_edit_work[query] = work
+              return original(...)
+            end
+          end
+          observe(require("goda_migemo"), "convert")
+          observe(vim.fn, "searchpos")
+          observe(vim.fn, "matchstrpos")
+        ]])
+      end
+    end
+    request(channel, "nvim_ui_attach", 80, height, { ext_linegrid = true, rgb = true })
+    assert(vim.wait(3000, function() return frame() ~= nil end), "initial UI frame missing")
+    local function positions(window, lines)
+      return exec([[
+        local window, count = ...
+        local locations = {}
+        for row = 1, count do
+          locations[row] = vim.fn.screenpos(window, row, 1)
+        end
+        return locations
+      ]], window, #lines)
+    end
+    local locations = positions(win, case.lines)
+    local other_locations = other and positions(other, other_lines)
+    local function rendered(visible, lines)
+      local rendered_rows = {}
+      for row, pos in ipairs(visible) do
+        local cells = {}
+        for col = pos.col, pos.col + vim.fn.strdisplaywidth(lines[row]) - 1 do
+          cells[#cells + 1] = assert(frame().rows[pos.row][col], "missing UI cell")
+        end
+        rendered_rows[row] = cells
+      end
+      return rendered_rows
+    end
+    local plain = vim.tbl_map(function(line) return highlight_cells(line, 0, "plain") end, case.lines)
+    eq(plain, rendered(locations, case.lines), "ordinary fixture cells before searching")
+    local other_plain = other and rendered(other_locations, other_lines)
+    local function search_state()
+      return exec([[
+        return {
+          prompt = vim.fn.getcmdtype() .. vim.fn.getcmdline(),
+          changed = test_search_changed,
+          win = vim.api.nvim_get_current_win(),
+          cursor = vim.api.nvim_win_get_cursor(0),
+          visible = { vim.fn.line("w0"), vim.fn.line("w$") },
+          matches = #vim.fn.getmatches(),
+          request = test_requests and test_requests[#test_requests],
+          redraws = test_redraw_requests,
+          work = test_edit_work and test_edit_work[vim.fn.getcmdline()],
+          options = { vim.o.incsearch, vim.o.hlsearch, vim.o.wrapscan },
+        }
+      ]])
+    end
+    for index, stage in ipairs(case.stages) do
+      local input, original = stage[1], stage[2]
+      if native and stage.move then
+        observations[index] = observations[index - 1]
+      else
+        if other and not native then
+          exec([[test_edit_work = {}; test_redraw_requests = {}]])
+        end
+        local previous = frame().serial
+        eq(#input, request(channel, "nvim_input", input), "queued input " .. input)
+        if not stage.move then
+          assert(vim.wait(3000, function()
+            return frame().serial > previous and frame().prompt == case.direction .. original
+          end), "no flushed UI frame for " .. case.direction .. original .. ": " .. vim.inspect(frame().prompt))
+        end
+        local state
+        local deadline = vim.uv.hrtime() + 3000000000
+        repeat
+          state = search_state()
+        until state.changed == original and (not stage.move or state.cursor[1] == stage[3])
+          or vim.uv.hrtime() >= deadline
+        eq({ case.direction .. original, original, win, { 1, #case.lines } },
+          { state.prompt, state.changed, state.win, state.visible }, "processed edit in the same visible window")
+        eq({ true, case.hlsearch, case.wrap == true }, state.options, "search options after edit")
+        if stage.move then
+          eq({ stage[3], 0 }, state.cursor, "candidate moved before editing")
+        end
+        if other and not native then
+          for _, redraw in ipairs(state.redraws) do
+            eq(win, redraw.win, "redraw request targets only the search window")
+            eq(nil, redraw.buf, "redraw must not target all windows showing this buffer")
+          end
+          if not stage.move then
+            local expected = { convert = 1 }
+            if stage[3] then
+              expected.searchpos, expected.matchstrpos = 1, 1
+            elseif not stage[5] then
+              expected.searchpos = case.hlsearch and 2 or 1
+            end
+            eq(expected, state.work, "conversion and search work for " .. original)
+          end
+        end
+        observations[index] = { cells = rendered(locations, case.lines), state = state }
+        if other then
+          local actual = rendered(other_locations, other_lines)
+          if case.other_window == "different" then
+            eq(other_plain, actual, "unrelated window retains its existing display")
+          end
+          for _, cells in ipairs(actual) do
+            for _, cell in ipairs(cells) do
+              assert(cell[2] ~= highlight_colors.selected and cell[2] ~= highlight_colors.other,
+                "Migemo color leaked into the other window")
+            end
+          end
+        end
+      end
+    end
+    if case.confirm and not native then
+      local input = "<CR>"
+      eq(#input, request(channel, "nvim_input", input), "queued confirmation after collecting the preview")
+      local deadline = vim.uv.hrtime() + 3000000000
+      repeat
+        observations.confirmation = exec([[return { vim.fn.getcmdtype(), vim.v.errmsg }]])
+      until observations.confirmation[1] == "" or vim.uv.hrtime() >= deadline
+    end
+  end, nil, redraw)
+  return observations
+end
+
+local function check_highlight_edits(case, actual, native)
+  local failures = {}
+  for index, stage in ipairs(case.stages) do
+    if not stage.move then
+      local selected, matching, control = stage[3], stage[4], stage[5]
+      local expected = control and native[index].cells or {}
+      if not control then
+        local response = actual[index].state.request
+        eq({ "response", stage[2] }, { response[1], response[2] }, "conversion completed for " .. stage[2])
+        local regex = vim.regex([[\m\C]] .. response[3])
+        for row, text in ipairs(case.lines) do
+          local prefix = matching[row] or 0
+          local color = row == selected and "selected" or case.hlsearch and "other" or "plain"
+          expected[row] = highlight_cells(text, prefix, color)
+          local first, last = regex:match_str(text)
+          local width = first and vim.fn.strdisplaywidth(text:sub(first + 1, last)) or 0
+          eq(prefix, width, ("fixture match width for %s on row %d"):format(stage[2], row))
+          assert(not first or first == 0, "fixture match must be at the start of the line")
+        end
+      end
+      for row, cells in ipairs(expected) do
+        if row ~= stage.unprobed_row and not vim.deep_equal(cells, actual[index].cells[row]) then
+          failures[#failures + 1] = ("%s row %d: expected %s, got %s"):format(
+            actual[index].state.prompt, row, vim.inspect(cells), vim.inspect(actual[index].cells[row]))
+        end
+      end
+      if selected then
+        eq({ selected, 0 }, actual[index].state.cursor, "selected cursor for " .. stage[2])
+      end
+    end
+  end
+  if case.confirm and (actual.confirmation[1] ~= "" or not actual.confirmation[2]:find("E486:", 1, true)) then
+    failures[#failures + 1] = "expected E486 after confirmation, got " .. vim.inspect(actual.confirmation)
+  end
+  assert(#failures == 0, table.concat(failures, "\n"))
+end
+
+function tests.incsearch_asakusa_clears_both_colors_on_exclusion_without_redraw()
+  local case = {
+    direction = "/", origin = 1, hlsearch = true, wrap = true, confirm = true,
+    lines = { "開始|", "浅草|", "浅草|" },
+    stages = { { [[/\Vasaku]], [[\Vasaku]], 2, { [2] = 4, [3] = 4 } }, { "s", [[\Vasakus]], nil, {}, true } },
+  }
+  local native = observe_highlight_edits(case, true)
+  local actual = observe_highlight_edits(case, false)
+  eq("response", actual[1].state.request[1], "asaku was converted")
+  eq(actual[1].state.request, actual[2].state.request, "asakus did not request a conversion")
+  eq(0, actual[2].state.matches, "no Migemo matches are registered after exclusion")
+  check_highlight_edits(case, actual, native)
+end
+
+function tests.incsearch_regex_suffix_preserves_native_colors_without_redraw()
+  local case = {
+    direction = "/", origin = 1, hlsearch = true,
+    lines = { "開始|", "東京|", "toukyou suffix", "東京|" },
+    stages = { { "/toukyou", "toukyou", 2, { [2] = 4, [3] = 7, [4] = 4 }, unprobed_row = 3 },
+      { ".*", "toukyou.*", nil, {}, true } },
+  }
+  local native = observe_highlight_edits(case, true)
+  eq(highlight_cells("toukyou suffix", 14, "native_selected"), native[2].cells[3], "visible native regex match")
+  check_highlight_edits(case, observe_highlight_edits(case, false), native)
+end
+
+function tests.incsearch_no_match_clears_colors_and_delete_restores_them_without_redraw()
+  local failures = {}
+  for _, direction in ipairs({ "/", "?" }) do
+    for _, hlsearch in ipairs({ true, false }) do
+      local selected = direction == "/" and 4 or 2
+      local matches = { [1] = 4, [2] = 4, [4] = 4, [5] = 4 }
+      local case = {
+        direction = direction, origin = 3, hlsearch = hlsearch,
+        lines = { "東京|", "東京|", "開始|", "東京|", "東京|" },
+        stages = {
+          { direction .. "toukyou", "toukyou", selected, matches },
+          { "n", "toukyoun", nil, {} },
+          { "<BS>", "toukyou", selected, matches },
+        },
+      }
+      local ok, err = pcall(check_highlight_edits, case, observe_highlight_edits(case, false))
+      if not ok then
+        failures[#failures + 1] = direction .. " hlsearch=" .. tostring(hlsearch) .. "\n" .. err
+      end
+    end
+  end
+  assert(#failures == 0, table.concat(failures, "\n"))
+end
+
+function tests.incsearch_asakusa_reactivates_after_deleting_the_excluded_suffix_without_redraw()
+  local failures = {}
+  for _, direction in ipairs({ "/", "?" }) do
+    for _, hlsearch in ipairs({ true, false }) do
+      local selected = direction == "/" and 4 or 2
+      local matches = { [1] = 4, [2] = 4, [4] = 4, [5] = 4 }
+      local case = {
+        direction = direction, origin = 3, hlsearch = hlsearch,
+        lines = { "浅草|", "浅草|", "開始|", "浅草|", "浅草|" },
+        stages = {
+          { direction .. [[\Vasaku]], [[\Vasaku]], selected, matches },
+          { "s", [[\Vasakus]], nil, {}, true },
+          { "<BS>", [[\Vasaku]], selected, matches },
+        },
+      }
+      local native = observe_highlight_edits(case, true)
+      local ok, err = pcall(check_highlight_edits, case, observe_highlight_edits(case, false), native)
+      if not ok then
+        failures[#failures + 1] = direction .. " hlsearch=" .. tostring(hlsearch) .. "\n" .. err
+      end
+    end
+  end
+  assert(#failures == 0, table.concat(failures, "\n"))
+end
+
+function tests.incsearch_edit_changes_match_roles_and_counts_without_redraw()
+  local failures = {}
+  for _, direction in ipairs({ "/", "?" }) do
+    for _, hlsearch in ipairs({ true, false }) do
+      for _, nearest in ipairs({ "東京", "東大" }) do
+        local first, second, origin = 2, 3, 1
+        if direction == "?" then
+          first, second, origin = 2, 1, 3
+        end
+        local lines = { [origin] = "開始|", [first] = nearest .. "|" }
+        lines[second] = nearest == "東京" and "東大|" or "東京|"
+        local selected = nearest == "東京" and first or second
+        local all = { [first] = 4, [second] = 4 }
+        local tokyo = { [selected] = 4 }
+        local case = {
+          direction = direction, origin = origin, hlsearch = hlsearch, lines = lines, nohlsearch = true,
+          stages = {
+            { direction .. "tou", "tou", first, all },
+            { "kyou", "toukyou", selected, tokyo },
+            { "n", "toukyoun", nil, {} },
+            { "<BS>", "toukyou", selected, tokyo },
+            { "<BS><BS><BS><BS>", "tou", first, all },
+          },
+        }
+        local ok, err = pcall(check_highlight_edits, case, observe_highlight_edits(case, false))
+        if not ok then
+          failures[#failures + 1] = direction .. " hlsearch=" .. tostring(hlsearch) .. " nearest=" .. nearest .. "\n" .. err
+        end
+      end
+    end
+  end
+  assert(#failures == 0, table.concat(failures, "\n"))
+end
+
+function tests.incsearch_edit_matrix_updates_visible_colors_without_redraw()
+  local tokyo = { [2] = 4, [3] = 4, [6] = 4, [7] = 4 }
+  local tou = vim.tbl_extend("force", tokyo, { [4] = 4, [8] = 4 })
+  local kana = { [1] = 5, [9] = 5 }
+  local matrix = {
+    { "PC-01", "?", false, "different", "toukyou", 3, nil, "<BS><BS><BS><BS>", "tou", 4, tou },
+    { "PC-02", "?", true, "same", "toukyou", 3, 2, "n", "toukyoun", nil, {} },
+    { "PC-03", "/", false, "same", "toukyou", 6, 7, "<C-u>", "", nil, {}, true },
+    { "PC-04", "/", true, "different", "tou", 6, 7, "kyou", "toukyou", 6, tokyo },
+    { "PC-05", "/", true, "different", "toukyou", 6, nil, ".*", "toukyou.*", nil, {}, true },
+    { "PC-06", "?", true, "same", "toukyou", 3, nil, "<C-u>東京.*", "東京.*", nil, {}, true },
+    { "PC-07", "/", false, "same", "toukyou", 6, nil, "n", "toukyoun", nil, {} },
+    { "PC-08", "/", false, "different", "toukyou", 6, 7, "<C-u>momo", "momo", nil, {} },
+    { "PC-09", "?", false, "same", "toukyou", 3, 2, "<C-u>kana", "kana", 1, kana },
+    { "PC-10", "/", true, "different", "toukyou", 6, nil, "<Home><Del>", "oukyou", nil, {} },
+  }
+  local failures = {}
+  for _, entry in ipairs(matrix) do
+    local id, direction, hlsearch, other, before, selected, moved, input, after, target, matches, control =
+      unpack(entry, 1, 12)
+    local before_matches = before == "tou" and tou or tokyo
+    local regex_suffix = id == "PC-05"
+    if regex_suffix then
+      before_matches = vim.tbl_extend("force", before_matches, { [10] = 7 })
+    end
+    local stages = { { direction .. before, before, selected, before_matches, unprobed_row = regex_suffix and 10 or nil } }
+    if moved then
+      stages[#stages + 1] = {
+        direction == "/" and "<C-g>" or "<C-t>", before, moved, before_matches, move = true,
+      }
+    end
+    stages[#stages + 1] = { input, after, target, matches, control }
+    local case = {
+      direction = direction, origin = 5, hlsearch = hlsearch, other_window = other,
+      lines = { "記-号|", "東京|", "東京|", "東大|", "開始|", "東京|", "東京|", "東大|", "記-号|",
+        regex_suffix and "toukyou suffix" or "境界|" },
+      stages = stages,
+    }
+    local ok, err = pcall(function()
+      local native = control and observe_highlight_edits(case, true)
+      check_highlight_edits(case, observe_highlight_edits(case, false), native)
+    end)
+    if not ok then
+      failures[#failures + 1] = id .. "\n" .. err
+    end
+  end
+  assert(#failures == 0, table.concat(failures, "\n"))
+end
+
 function tests.incsearch_routes_visual_operator_and_public_conversion_through_the_selected_match()
   for _, entry in ipairs({ "v", "d", "c", "plug" }) do
     with_editor(function(exec, channel)
