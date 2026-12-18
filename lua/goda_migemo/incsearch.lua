@@ -1,5 +1,4 @@
 local M = {}
-local namespace = vim.api.nvim_create_namespace("goda-migemo-incsearch")
 local selected_group = "GodaMigemoIncSearch"
 local other_group = "GodaMigemoSearch"
 local sessions = {}
@@ -12,41 +11,11 @@ local function current()
   end
 end
 
-local function find_matches(buf, expression)
-  local matches = {}
-  for row, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
-    local offset = 0
-    while offset < #line do
-      local match = vim.fn.matchstrpos(line, expression, offset)
-      if match[2] < 0 then
-        break
-      end
-      matches[#matches + 1] = { row = row, col = match[2], last = match[3] }
-      if match[2] == match[3] then
-        offset = match[3] + #vim.fn.strcharpart(line:sub(match[3] + 1), 0, 1)
-        if offset >= #line then
-          break
-        end
-      else
-        offset = match[3]
-      end
-    end
-  end
-  return matches
-end
-
-local function nearest(matches, row, col, step, wrap)
-  local first = step == 1 and 1 or #matches
-  local last = step == 1 and #matches or 1
-  for i = first, last, step do
-    local hit = matches[i]
-    local row_delta = (hit.row - row) * step
-    if row_delta > 0 or (row_delta == 0 and (hit.col - col) * step > 0) then
-      return hit
-    end
-  end
-  if wrap then
-    return matches[first]
+local function nearest(session, expression, step)
+  local flags = (step == -1 and "bn" or "n") .. (session.wrap and "w" or "W")
+  local pos = vim.fn.searchpos(expression, flags)
+  if pos[1] ~= 0 then
+    return { row = pos[1], col = pos[2] - 1 }
   end
 end
 
@@ -56,20 +25,16 @@ local function restore(session)
   end
 end
 
-local function draw(session, preview)
-  vim.api.nvim_buf_clear_namespace(session.buf, namespace, 0, -1)
-  if preview then
-    for _, hit in ipairs(preview.matches) do
-      local selected = hit == preview.selected
-      if selected or session.highlight then
-        vim.api.nvim_buf_set_extmark(session.buf, namespace, hit.row - 1, hit.col, {
-          end_col = hit.last,
-          hl_group = selected and selected_group or other_group,
-          priority = 200,
-        })
-      end
+local function clear_matches(session)
+  if vim.api.nvim_win_is_valid(session.win) then
+    if session.selected_match then
+      vim.fn.matchdelete(session.selected_match, session.win)
+    end
+    if session.other_match then
+      vim.fn.matchdelete(session.other_match, session.win)
     end
   end
+  session.selected_match, session.other_match = nil, nil
 end
 
 local function place(session, hit)
@@ -81,9 +46,19 @@ local function place(session, hit)
 end
 
 local function select(session, preview, hit)
+  if session.selected_match then
+    vim.fn.matchdelete(session.selected_match, session.win)
+    session.selected_match = nil
+  end
   preview.selected = hit
   place(session, hit)
-  draw(session, preview)
+  if hit then
+    local match = vim.fn.matchstrpos(vim.fn.getline(hit.row), preview.expression, hit.col)
+    if match[2] == hit.col and match[3] > hit.col then
+      session.selected_match = vim.fn.matchaddpos(selected_group, { { hit.row, hit.col + 1, match[3] - hit.col } },
+        20, -1, { window = session.win })
+    end
+  end
 end
 
 function M.start(direction, cmdlevel)
@@ -123,17 +98,21 @@ function M.update()
   if not expression then
     if session.preview then
       session.preview = nil
-      draw(session)
+      clear_matches(session)
       if not vim.o.incsearch then
         restore(session)
       end
     end
     return
   end
-  local matches = find_matches(session.buf, expression)
-  local preview = { expression = expression, matches = matches }
+  clear_matches(session)
+  restore(session)
+  local preview = { expression = expression }
   session.preview = preview
-  local first = nearest(matches, session.view.lnum, session.view.col, session.direction == "/" and 1 or -1, session.wrap)
+  local first = nearest(session, expression, session.direction == "/" and 1 or -1)
+  if session.highlight and (first or (not session.wrap and vim.fn.searchpos(expression, "cnw")[1] ~= 0)) then
+    session.other_match = vim.fn.matchadd(other_group, expression, 10, -1, { window = session.win })
+  end
   select(session, preview, first)
   if vim.o.incsearch then
     vim.schedule(function()
@@ -158,9 +137,8 @@ function M.move(step)
   if not preview then
     return
   end
-  local base = preview.selected
-  local hit = nearest(preview.matches, base and base.row or session.view.lnum,
-    base and base.col or session.view.col, step, session.wrap)
+  place(session, preview.selected)
+  local hit = nearest(session, preview.expression, step)
   if hit then
     select(session, preview, hit)
   end
@@ -173,11 +151,18 @@ function M.finish(cmdlevel, abort)
     return
   end
   sessions[cmdlevel] = nil
-  if session.preview and vim.api.nvim_buf_is_valid(session.buf) then
-    draw(session)
-  end
+  clear_matches(session)
   if session.preview or abort then
     restore(session)
+  end
+end
+
+function M.close(win)
+  for cmdlevel, session in pairs(sessions) do
+    if session.win == win then
+      sessions[cmdlevel] = nil
+      clear_matches(session)
+    end
   end
 end
 

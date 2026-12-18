@@ -424,6 +424,12 @@ vim.api.nvim_create_autocmd("CmdlineLeave", {
   end,
 })
 
+vim.api.nvim_create_autocmd("WinClosed", {
+  callback = function(event)
+    incsearch.close(tonumber(event.match))
+  end,
+})
+
 for key, step in pairs({ ["<C-g>"] = 1, ["<C-t>"] = -1 }) do
   local code = vim.keycode(key)
   local mapped = false

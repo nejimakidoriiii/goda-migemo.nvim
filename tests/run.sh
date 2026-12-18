@@ -2,7 +2,12 @@
 set -euo pipefail
 
 root=$(pwd)
-runtime=${1:?Usage: bash tests/run.sh /absolute/path/to/goda.vim}
+runtime=${1:?Usage: bash tests/run.sh /absolute/path/to/goda.vim [search-test ...]}
+shift
+if [[ ${MIGEMO_TEST_TRACE:-0} == 1 && $# != 0 ]]; then
+	printf '%s\n' 'Trace verification requires the full search suite.' >&2
+	exit 2
+fi
 test -f "$runtime/autoload/goda.vim"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
@@ -22,6 +27,7 @@ export MIGEMO_TEST_PLUG='<Plug>(goda-migemo-convert)'
 
 nvim=$(command -v nvim)
 timeout -k 2s 15s "$nvim" --headless -u NONE -i NONE -l tests/unit.lua
+timeout -k 2s 15s "$nvim" --headless -u NONE -i NONE -l tests/benchmark_incsearch.lua --self-test
 if [[ ${MIGEMO_TEST_TRACE:-0} == 1 ]]; then
 	export GODA_TEST_STARTUP_DICT="$work/startup.compact"
 	export GODA_TEST_STARTUP_PID="$work/startup.pid"
@@ -32,5 +38,5 @@ if [[ ${MIGEMO_TEST_TRACE:-0} == 1 ]]; then
 	python3 tests/trace.py "$work/trace" "$nvim" "$GODA_TEST_BIN" "$GODA_TEST_DICT" \
 		"$GODA_TEST_STARTUP_DICT" "$GODA_TEST_STARTUP_PID"
 else
-	timeout -k 2s 180s "$nvim" --headless -u NONE -i NONE -l tests/search.lua
+	timeout -k 2s 180s "$nvim" --headless -u NONE -i NONE -l tests/search.lua "$@"
 fi

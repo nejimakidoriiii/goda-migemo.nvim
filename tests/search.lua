@@ -3277,7 +3277,7 @@ local function configure_incsearch(exec, dedicated, standard, scenario)
     _G.test_search_input_steps = 0
     _G.test_search_option_writes = {}
     vim.api.nvim_create_autocmd("OptionSet", {
-      pattern = { "incsearch", "hlsearch", "wrapscan" },
+      pattern = { "incsearch", "hlsearch", "wrapscan", "cpoptions" },
       callback = function(event)
         test_search_option_writes[#test_search_option_writes + 1] = event.match
       end,
@@ -3357,7 +3357,7 @@ local function search_cells(exec, positions)
     vim.cmd.redraw()
     local attrs = {}
     for _, position in ipairs(...) do
-      local pos = vim.fn.screenpos(0, position[1], position[2] + 1)
+      local pos = vim.fn.screenpos(position[3] or 0, position[1], position[2] + 1)
       assert(pos.row > 0, "highlight probe is outside the screen")
       local attr = vim.fn.screenattr(pos.row, pos.col)
       assert(attr >= 0, "highlight probe has no rendered cell")
@@ -3365,6 +3365,48 @@ local function search_cells(exec, positions)
     end
     return attrs
   ]], positions)
+end
+
+local function window_matches(exec, win)
+  return exec([[return vim.fn.getmatches(...)]], win)
+end
+
+local function split_search_window(exec, lines, same_buffer)
+  local start, other = unpack(exec([[
+    local start = vim.api.nvim_get_current_win()
+    if ... then vim.cmd.vsplit() else vim.cmd.vnew() end
+    return { start, vim.api.nvim_get_current_win() }
+  ]], same_buffer))
+  if not same_buffer then
+    buffer(exec, lines, 1)
+  end
+  exec([[vim.api.nvim_set_current_win(...)]], start)
+  return start, other
+end
+
+local function dedicated_matches(exec, win)
+  return vim.tbl_filter(function(match)
+    return match.group == "GodaMigemoIncSearch" or match.group == "GodaMigemoSearch"
+  end, window_matches(exec, win))
+end
+
+local function foreign_highlights(exec, win, row)
+  return exec([[
+    local win, row = ...
+    local buf = vim.api.nvim_win_get_buf(win)
+    local ns = vim.api.nvim_create_namespace("test-foreign-search")
+    local id = vim.fn.matchaddpos("ErrorMsg", { { row, 1, 3 } }, 10, 1000, { window = win })
+    local mark = vim.api.nvim_buf_set_extmark(buf, ns, row - 1, 3, { end_col = 6, hl_group = "Title" })
+    return { win = win, buf = buf, ns = ns, id = id, mark = mark }
+  ]], win, row)
+end
+
+local function foreign_highlight_state(exec, owner)
+  return exec([[
+    local owner = ...
+    local matches = vim.tbl_filter(function(match) return match.id == owner.id end, vim.fn.getmatches(owner.win))
+    return { matches, vim.api.nvim_buf_get_extmark_by_id(owner.buf, owner.ns, owner.mark, { details = true }) }
+  ]], owner)
 end
 
 local function confirmed_pattern(exec)
@@ -3388,6 +3430,11 @@ function tests.incsearch_disabled_preserves_native_preview_and_migemo_confirmati
     local observed
     with_editor(function(exec, channel)
       configure_incsearch(exec, dedicated, standard)
+      if #dedicated == 0 then
+        eq({ false, false, false }, exec([[
+          return { vim.g.goda_migemo_incsearch, vim.g.goda_migemo_hlsearch, vim.g.goda_migemo_wrapscan }
+        ]]), "all dedicated options default to false")
+      end
       buffer(exec, lines, 3)
       local cancel = search_input_step(exec, channel, direction .. "toukyou", direction, "toukyou")
       eq(standard, cancel.options, "standard options during disabled preview")
@@ -3445,13 +3492,28 @@ function tests.incsearch_eligible_prefix_uses_converted_match_and_preserves_orig
   for _, std in ipairs({ false, true }) do
     with_editor(function(exec, channel)
       configure_incsearch(exec, { true, false, false }, { std, false, false })
-      buffer(exec, { "開始", "前東京後", "toukyou" }, 1)
+      buffer(exec, { "前", "開始", "前東京後", "toukyou" }, 2)
       local actual = search_input_step(exec, channel, "/" .. word, "/", word)
-      eq({ 2, 3 }, actual.cursor, "eligible prefixes preview the Converted match, not the literal one")
+      eq({ 3, 3 }, actual.cursor, "eligible prefixes preview the Converted match, not the literal one")
       eq({ std, false, false }, actual.options, "standard options during Active")
       eq("/" .. word, command_line_display(exec), "rendered prompt contains Original")
     end)
   end
+end
+
+function tests.incsearch_regex_suffix_keeps_modified_input_native()
+  local word = [[\c\vtoukyou.*]]
+  with_editor(function(exec, channel)
+    configure_incsearch(exec, { true, true, false }, { true, false, false })
+    buffer(exec, { "前", "開始", "東京", "toukyou suffix" }, 2)
+    local cells = { { 3, 0 }, { 3, 3 } }
+    local plain = search_cells(exec, cells)
+
+    eq(4, search_input_step(exec, channel, "/" .. word, "/", word).cursor[1],
+      "the native preview finds the raw pattern rather than the Converted match")
+    eq(plain, search_cells(exec, cells), "no dedicated highlight on the Converted match")
+    eq({}, dedicated_matches(exec, 0), "no dedicated matches for excluded input")
+  end)
 end
 
 function tests.incsearch_duplicate_prefix_does_not_enable_preview()
@@ -3484,41 +3546,87 @@ function tests.incsearch_visits_the_matches_of_the_legacy_converted_expression()
         exec([[vim.o.ignorecase, vim.o.smartcase, vim.o.magic = ...]], ignorecase == true, smartcase == true,
           magic ~= false)
       end
-      local converted
+      local converted, starts
+      local step = direction == "/" and 1 or -1
       with_editor(function(exec)
         enable(exec)
         settings(exec)
         converted = legacy_conversion(exec, direction, word)
+        buffer(exec, { "開始", text, "終了" }, step == 1 and 1 or 3)
+        starts = exec([[
+          local expression, flags = ...
+          local starts = {}
+          while true do
+            local hit = vim.fn.searchpos(expression, flags)
+            if hit[1] == 0 then return starts end
+            assert(hit[1] == 2, "unexpected native match outside the fixture line")
+            starts[#starts + 1] = hit[2] - 1
+          end
+        ]], converted, step == 1 and "W" or "bW")
       end)
-      local starts, offset = {}, 0
-      while offset < #text do
-        local found = vim.fn.matchstrpos(text, converted, offset)
-        if found[2] < 0 then
-          break
-        end
-        starts[#starts + 1] = found[2]
-        offset = found[3]
-      end
       assert(#starts > 0, "fixture has no match for " .. word)
       with_editor(function(exec, channel)
         configure_incsearch(exec, { true, false, false }, { false, false, false })
         settings(exec)
         buffer(exec, { "開始", text, "終了" }, direction == "/" and 1 or 3)
-        local step = direction == "/" and 1 or -1
-        local first = step == 1 and 1 or #starts
-        local last = step == 1 and #starts or 1
         local move = step == 1 and "<C-g>" or "<C-t>"
-        for i = first, last, step do
-          local input = i == first and direction .. word or move
-          eq({ 2, starts[i] }, search_input_step(exec, channel, input, direction, word).cursor,
+        for i, col in ipairs(starts) do
+          local input = i == 1 and direction .. word or move
+          eq({ 2, col }, search_input_step(exec, channel, input, direction, word).cursor,
             direction .. word .. " match " .. i)
         end
-        eq({ 2, starts[last] }, search_input_step(exec, channel, move, direction, word).cursor,
+        eq({ 2, starts[#starts] }, search_input_step(exec, channel, move, direction, word).cursor,
           "no extra match beyond the Converted matches")
         finish_search_input(exec, channel, "<CR>")
         eq({ converted, converted, direction == "/" and 1 or 0 }, confirmed_pattern(exec),
           "confirmation uses the same Converted and direction")
       end)
+    end
+  end
+end
+
+function tests.incsearch_overlap_follows_native_cpoptions_in_both_directions()
+  for _, cpo in ipairs({ "", "c" }) do
+    for _, case in ipairs({ { "/", false }, { "/", true }, { "?", false }, { "?", true } }) do
+      local direction, wrap = unpack(case)
+      for _, text in ipairs({ "banana ana", "ana ana" }) do
+        local lines = { "before", text, "after" }
+        local origin = direction == "/" and 1 or 3
+        with_editor(function(native)
+          native([[vim.o.cpoptions = ...]], cpo)
+          buffer(native, lines, origin)
+          with_editor(function(exec, channel)
+            exec([[vim.o.cpoptions = ...]], cpo)
+            configure_incsearch(exec, { true, wrap, wrap }, { false, not wrap, not wrap })
+            exec([[
+              local request = vim.fn["goda#request"]
+              vim.fn["goda#request"] = function(plugin, method, word)
+                if method == "query" and word == "ana" then return "ana" end
+                return request(plugin, method, word)
+              end
+            ]])
+            buffer(exec, lines, origin)
+            local function check(input, original, forward, edit)
+              local expected = native([[
+                local flags, origin = ...
+                if origin then vim.api.nvim_win_set_cursor(0, { origin, 0 }) end
+                vim.fn.searchpos("ana", flags)
+                return vim.api.nvim_win_get_cursor(0)
+              ]], (forward and "" or "b") .. (wrap and "w" or "W"), edit and origin or false)
+              eq(expected, search_input_step(exec, channel, input, direction, original).cursor,
+                ("native order: %s %s cpo=%q wrap=%s, %s"):format(direction, text, cpo, tostring(wrap), input))
+              eq(cpo, exec([[return vim.o.cpoptions]]), "cpoptions remains unchanged")
+            end
+            check(direction .. "ana", "ana", direction == "/")
+            for _, move in ipairs({ "<C-g>", "<C-t>" }) do
+              for _ = 1, 4 do
+                check(move, "ana", move == "<C-g>")
+              end
+            end
+            check("<Home>\\C", [[\Cana]], direction == "/", true)
+          end)
+        end)
+      end
     end
   end
 end
@@ -3548,6 +3656,80 @@ function tests.incsearch_selects_nearest_match_in_byte_order_across_the_buffer()
   end
 end
 
+function tests.incsearch_work_does_not_scale_with_candidate_count()
+  for _, size in ipairs({ 10000, 100000, 1000000 }) do
+    for _, highlight in ipairs({ false, true }) do
+      with_editor(function(exec, channel)
+        configure_incsearch(exec, { true, highlight, false }, { false, false, false })
+        exec([[
+          _G.test_preview_calls = {}
+          local function observe(owner, name)
+            local original = owner[name]
+            owner[name] = function(...)
+              if test_preview_calls then
+                test_preview_calls[#test_preview_calls + 1] = { name, ... }
+              end
+              return original(...)
+            end
+          end
+          for _, name in ipairs({ "getline", "matchstrpos", "searchpos", "matchadd", "matchaddpos" }) do
+            observe(vim.fn, name)
+          end
+          for _, name in ipairs({ "nvim_buf_get_lines", "nvim_buf_set_extmark" }) do
+            observe(vim.api, name)
+          end
+          test_preview_calls = nil
+        ]])
+        for _, distribution in ipairs({ "dense", "sparse", "absent" }) do
+          local origin = size / 2
+          local target = distribution == "dense" and origin + 1
+            or distribution == "sparse" and origin + size / 4 or origin
+          exec([[
+            local size, origin, target, distribution = ...
+            local lines = {}
+            for row = 1, size do
+              lines[row] = (distribution == "dense" and row >= target or distribution == "sparse" and row == target)
+                and "甲東京乙" or "中間"
+            end
+            vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
+            vim.api.nvim_win_set_cursor(0, { origin, 0 })
+            vim.fn.setreg("z", "toukyou")
+            vim.fn.setreg("x", "\\C")
+          ]], size, origin, target, distribution)
+          local following = distribution == "dense" and target + 1 or target
+          local function check(input, original, selected, update)
+            exec([[test_preview_calls = {}]])
+            local snapshot = search_input_step(exec, channel, input, "/", original)
+            local calls = exec([[local calls = test_preview_calls; test_preview_calls = nil; return calls]])
+            eq({ selected, selected == origin and 0 or 3 }, snapshot.cursor, "cursor after " .. input)
+            local counts = {}
+            for _, call in ipairs(calls) do
+              local name = call[1]
+              counts[name] = (counts[name] or 0) + 1
+              if name == "searchpos" then
+                eq(3, #call, "native search does not specify a stop line or timeout")
+              elseif name == "getline" then
+                eq({ name, selected }, call, "only the selected row is read for its extent")
+              end
+            end
+            eq(nil, counts.nvim_buf_get_lines, "no whole-buffer line retrieval")
+            eq(nil, counts.nvim_buf_set_extmark, "no candidate-by-candidate decorations")
+            assert(counts.searchpos and counts.searchpos <= 2, "bounded native searches: " .. vim.inspect(counts))
+            assert((counts.matchstrpos or 0) <= 1, "bounded selected extent lookup")
+            assert((counts.matchaddpos or 0) <= 1, "bounded selected highlight calls")
+            eq(update and highlight and target ~= origin and 1 or nil, counts.matchadd, "one normal window match")
+          end
+          check("/<C-r>z", "toukyou", target, true)
+          check("<C-g>", "toukyou", following, false)
+          check("<C-t>", "toukyou", target, false)
+          check("<Home><C-r>x", [[\Ctoukyou]], target, true)
+          finish_search_input(exec, channel, "<Esc>")
+        end
+      end)
+    end
+  end
+end
+
 function tests.incsearch_highlights_selection_and_other_matches_independently()
   for _, highlight in ipairs({ false, true }) do
     with_editor(function(exec, channel)
@@ -3571,6 +3753,54 @@ function tests.incsearch_highlights_selection_and_other_matches_independently()
       finish_search_input(exec, channel, "<Esc>")
       eq(plain, search_cells(exec, cells), "cancel removes both highlights")
     end)
+  end
+end
+
+function tests.incsearch_highlights_japanese_ranges_only_in_the_start_window()
+  for _, highlight in ipairs({ false, true }) do
+    for _, same_buffer in ipairs({ true, false }) do
+      with_editor(function(exec, channel)
+        configure_incsearch(exec, { true, highlight, false }, { false, not highlight, false })
+        local lines = { "開始", "甲東京乙 甲東京乙" }
+        buffer(exec, lines, 1)
+        local start, other = split_search_window(exec, lines, same_buffer)
+
+        local function cells(win)
+          return { { 2, 0, win }, { 2, 3, win }, { 2, 6, win }, { 2, 9, win },
+            { 2, 13, win }, { 2, 16, win }, { 2, 19, win }, { 2, 22, win } }
+        end
+        local start_cells, other_cells = cells(start), cells(other)
+        local plain, other_plain = search_cells(exec, start_cells), search_cells(exec, other_cells)
+        local function check(input, col)
+          eq({ 2, col }, search_input_step(exec, channel, input, "/", "toukyou").cursor, "selection after " .. input)
+          local attrs = search_cells(exec, start_cells)
+          local first, second = col == 3 or highlight, col == 16 or highlight
+          for i, expected in ipairs({ false, first, first, false, false, second, second, false }) do
+            eq(expected, attrs[i] ~= plain[i], "highlight of displayed character " .. i .. " after " .. input)
+          end
+          if highlight then
+            assert(attrs[2] ~= attrs[6], "selected and normal matches must have different attributes")
+          end
+          eq(other_plain, search_cells(exec, other_cells), "no dedicated highlights rendered in the other window")
+          eq({}, dedicated_matches(exec, other), "no dedicated matches registered in the other window")
+          local groups = {}
+          for _, match in ipairs(dedicated_matches(exec, start)) do
+            groups[#groups + 1] = match.group
+            if match.group == "GodaMigemoIncSearch" then
+              eq({ 2, col + 1, #"東京" }, match.pos1, "selected match covers exactly the Japanese byte range")
+            end
+          end
+          table.sort(groups)
+          eq(highlight and { "GodaMigemoIncSearch", "GodaMigemoSearch" } or { "GodaMigemoIncSearch" }, groups,
+            "only the expected highlight groups are registered in the start window")
+        end
+        check("/toukyou", 3)
+        check("<C-g>", 16)
+        finish_search_input(exec, channel, "<Esc>")
+        eq(plain, search_cells(exec, start_cells), "cancel clears dedicated highlights from the start window")
+        eq({}, dedicated_matches(exec, start), "cancel removes the registered dedicated matches")
+      end)
+    end
   end
 end
 
@@ -3617,6 +3847,17 @@ function tests.incsearch_edits_reselect_from_the_same_origin()
       end
     end)
   end
+end
+
+function tests.incsearch_modifier_edit_reselects_after_candidate_movement()
+  with_editor(function(exec, channel)
+    configure_incsearch(exec, { true, false, false }, { false, false, false })
+    buffer(exec, { "前", "開始", "東京", "間", "東京" }, 2)
+    eq({ 3, 0 }, search_input_step(exec, channel, "/toukyou", "/", "toukyou").cursor, "initial selection")
+    eq({ 5, 0 }, search_input_step(exec, channel, "<C-g>", "/", "toukyou").cursor, "moved selection")
+    eq({ 3, 0 }, search_input_step(exec, channel, "<Home>\\v", "/", [[\vtoukyou]]).cursor,
+      "editing the modifier selects from the same origin rather than the moved cursor")
+  end)
 end
 
 function tests.incsearch_wraps_only_with_dedicated_wrapscan()
@@ -3677,19 +3918,25 @@ function tests.incsearch_can_move_from_an_unselected_origin()
 end
 
 function tests.incsearch_zero_matches_clear_old_selection_and_highlights()
-  with_editor(function(exec, channel)
-    configure_incsearch(exec, { true, true, false }, { false, false, false })
-    buffer(exec, { "開始", "東京", "間", "東京" }, 1)
-    local cells = { { 2, 0 }, { 4, 0 } }
-    local plain = search_cells(exec, cells)
-    eq({ 2, 0 }, search_input_step(exec, channel, "/toukyou", "/", "toukyou").cursor, "initial selection")
-    local active = search_cells(exec, cells)
-    assert(active[1] ~= plain[1] and active[2] ~= plain[2], "both matches must start highlighted")
-    eq({ 1, 0 }, search_input_step(exec, channel, "n", "/", "toukyoun").cursor, "no matches restores origin")
-    eq(plain, search_cells(exec, cells), "no stale highlighting")
-    eq({ 1, 0 }, search_input_step(exec, channel, "<C-g>", "/", "toukyoun").cursor, "no stale selection")
-    eq({ 2, 0 }, search_input_step(exec, channel, "<BS>", "/", "toukyou").cursor, "deletion reselects from origin")
-  end)
+  for _, direction in ipairs({ "/", "?" }) do
+    with_editor(function(exec, channel)
+      configure_incsearch(exec, { true, true, false }, { false, false, false })
+      local origin, selected = direction == "/" and 1 or 5, direction == "/" and 2 or 4
+      buffer(exec, { "開始", "東京", "間", "東京", "終了" }, origin)
+      local cells = { { 2, 0 }, { 4, 0 } }
+      local plain = search_cells(exec, cells)
+      eq({ selected, 0 }, search_input_step(exec, channel, direction .. "toukyou", direction, "toukyou").cursor,
+        "initial selection")
+      local active = search_cells(exec, cells)
+      assert(active[1] ~= plain[1] and active[2] ~= plain[2], "both matches must start highlighted")
+      eq({ origin, 0 }, search_input_step(exec, channel, "n", direction, "toukyoun").cursor, "no matches restores origin")
+      eq(plain, search_cells(exec, cells), "no stale highlighting")
+      eq({}, dedicated_matches(exec, 0), "no registered dedicated highlight without a match")
+      eq({ origin, 0 }, search_input_step(exec, channel, "<C-g>", direction, "toukyoun").cursor, "no stale selection")
+      eq({ selected, 0 }, search_input_step(exec, channel, "<BS>", direction, "toukyou").cursor,
+        "deletion reselects from origin")
+    end)
+  end
 end
 
 function tests.incsearch_confirmation_keeps_selection_or_fails_without_standard_wrap()
@@ -3745,6 +3992,8 @@ function tests.incsearch_cancel_restores_offscreen_origin_and_starts_fresh()
           end
           lines[1], lines[2], lines[119], lines[120] = "東京", "東京", "東京", "東京"
           buffer(exec, lines, 60)
+          local foreign = foreign_highlights(exec, exec([[return vim.api.nvim_get_current_win()]]), 60)
+          local foreign_before = foreign_highlight_state(exec, foreign)
           exec([[vim.fn.setreg("/", "previous"); vim.cmd("normal! zz"); vim.cmd.redraw()]])
           local before = exec([[return { vim.fn.line("w0"), vim.fn.line("w$") }]])
           local first, far = direction == "/" and 119 or 2, direction == "/" and 120 or 1
@@ -3758,6 +4007,8 @@ function tests.incsearch_cancel_restores_offscreen_origin_and_starts_fresh()
           eq({ 60, 0 }, exec([[return vim.api.nvim_win_get_cursor(0)]]), "cancel restores origin")
           eq(before, exec([[return { vim.fn.line("w0"), vim.fn.line("w$") }]]), "cancel restores the view")
           eq("previous", exec([[return vim.fn.getreg("/")]]), "cancel does not commit Converted")
+          eq(foreign_before, foreign_highlight_state(exec, foreign), "cancel preserves the foreign match and extmark")
+          eq({}, dedicated_matches(exec, foreign.win), "cancel clears the dedicated matches")
           exec([[vim.api.nvim_win_set_cursor(0, { ..., 0 })]], far)
           local reverse = direction == "/" and "?" or "/"
           eq({ first, 0 }, search_input_step(exec, channel, reverse .. "toukyou", reverse, "toukyou").cursor,
@@ -3797,30 +4048,111 @@ function tests.incsearch_edit_clears_preview_and_can_reactivate_in_the_same_prom
     { "<Home>\\v\\m", [[\v\mtoukyou]], "<Home><Del><Del><Del><Del>" },
     { "n", "toukyoun", "<BS>" },
   }) do
-    with_editor(function(exec, channel)
-      configure_incsearch(exec, { true, true, false }, { false, false, false })
-      exec([[
-        local request = vim.fn["goda#request"]
-        vim.fn["goda#request"] = function(plugin, method, word)
-          if method == "query" and word == "toukyoun" then
-            error("injected query failure")
+    for _, standard in ipairs({ false, true }) do
+      with_editor(function(exec, channel)
+        configure_incsearch(exec, { true, true, false }, { standard, false, false })
+        exec([[
+          local request = vim.fn["goda#request"]
+          vim.fn["goda#request"] = function(plugin, method, word)
+            if method == "query" and word == "toukyoun" then
+              error("injected query failure")
+            end
+            return request(plugin, method, word)
           end
-          return request(plugin, method, word)
+        ]])
+        buffer(exec, { "開始", "東京", "東京", "toukyou" }, 1)
+        local win = exec([[return vim.api.nvim_get_current_win()]])
+        local foreign = foreign_highlights(exec, win, 1)
+        local foreign_before = foreign_highlight_state(exec, foreign)
+        local cells = { { 2, 0 }, { 3, 0 } }
+        local plain = search_cells(exec, cells)
+        eq({ 2, 0 }, search_input_step(exec, channel, "/toukyou", "/", "toukyou").cursor, "first Active cursor")
+        eq({ 3, 0 }, search_input_step(exec, channel, "<C-g>", "/", "toukyou").cursor, "move before editing")
+        local active = search_cells(exec, cells)
+        assert(active[1] ~= plain[1] and active[2] ~= plain[2], "fixture must start with both highlights")
+        local native = search_input_step(exec, channel, edit[1], "/", edit[2])
+        if not standard then
+          eq({ 1, 0 }, native.cursor, "returns to origin with standard incsearch off")
         end
-      ]])
-      buffer(exec, { "開始", "東京", "東京", "toukyou" }, 1)
-      local cells = { { 2, 0 }, { 3, 0 }, { 4, 0 } }
+        eq(plain, search_cells(exec, cells), "editing clears temporary highlights")
+        eq({}, dedicated_matches(exec, win), "fallback clears dedicated window matches")
+        eq(foreign_before, foreign_highlight_state(exec, foreign), "fallback preserves the foreign match and extmark")
+        eq({}, exec([[return test_notices]]), "no notices while editing")
+        eq({ 2, 0 }, search_input_step(exec, channel, edit[3], "/", "toukyou").cursor,
+          "reactivation uses the same original origin")
+      end)
+    end
+  end
+end
+
+function tests.incsearch_cancel_removes_only_its_own_highlights()
+  for _, has_foreign in ipairs({ false, true }) do
+    with_editor(function(exec, channel)
+      configure_incsearch(exec, { true, false, false }, { false, false, false })
+      buffer(exec, { "開始", "東京" }, 1)
+      local win = exec([[return vim.api.nvim_get_current_win()]])
+      if has_foreign then
+        foreign_highlights(exec, win, 1)
+      end
+      local before = window_matches(exec, win)
+      local cells = { { 1, 0 }, { 1, 3 }, { 2, 0 }, { 2, 3 } }
       local plain = search_cells(exec, cells)
-      eq({ 2, 0 }, search_input_step(exec, channel, "/toukyou", "/", "toukyou").cursor, "first Active cursor")
-      eq({ 3, 0 }, search_input_step(exec, channel, "<C-g>", "/", "toukyou").cursor, "move before editing")
-      local active = search_cells(exec, cells)
-      assert(active[1] ~= plain[1] and active[2] ~= plain[2], "fixture must start with both highlights")
-      eq({ 1, 0 }, search_input_step(exec, channel, edit[1], "/", edit[2]).cursor, "native cursor after editing")
-      eq(plain, search_cells(exec, cells), "editing clears temporary highlights")
-      eq({}, exec([[return test_notices]]), "no notices while editing")
-      eq({ 2, 0 }, search_input_step(exec, channel, edit[3], "/", "toukyou").cursor,
-        "reactivation uses the same original origin")
+
+      eq({ 2, 0 }, search_input_step(exec, channel, "/toukyou", "/", "toukyou").cursor, "select Tokyo")
+      local preview = search_cells(exec, cells)
+      assert(preview[3] ~= plain[3] and preview[4] ~= plain[4], "selected Tokyo is visibly highlighted")
+      finish_search_input(exec, channel, "<Esc>")
+
+      eq(before, window_matches(exec, win), "only the dedicated match is removed")
+      eq(plain, search_cells(exec, cells), "foreign highlight cells are unchanged and Tokyo is no longer highlighted")
     end)
+  end
+end
+
+function tests.incsearch_closing_a_window_respects_preview_ownership()
+  for _, case in ipairs({ { false, true }, { true, true }, { false, false }, { true, false } }) do
+    local highlight, same_buffer = unpack(case)
+    for _, close_start in ipairs({ false, true }) do
+      with_editor(function(exec, channel)
+        configure_incsearch(exec, { true, highlight, false }, { false, false, false })
+        local lines = { "開始", "東京", "東京" }
+        buffer(exec, lines, 1)
+        local start, other = split_search_window(exec, lines, same_buffer)
+        local closed, survivor = start, other
+        if not close_start then
+          closed, survivor = other, start
+        end
+        local foreign = foreign_highlights(exec, survivor, 1)
+        local foreign_before = foreign_highlight_state(exec, foreign)
+        local cells = { { 2, 0, survivor }, { 3, 0, survivor } }
+        local plain = search_cells(exec, cells)
+        local selected_cell = { { 2, 0, start } }
+        local before_selection = search_cells(exec, selected_cell)
+        eq({ 2, 0 }, search_input_step(exec, channel, "/toukyou", "/", "toukyou").cursor, "preview before closing")
+        assert(not vim.deep_equal(before_selection, search_cells(exec, selected_cell)),
+          "fixture must have a selected highlight before closing a window")
+        local preview = search_cells(exec, cells)
+        exec([[vim.api.nvim_win_close(..., false)]], closed)
+
+        eq(foreign_before, foreign_highlight_state(exec, foreign), "closing a window preserves foreign highlights")
+        if close_start then
+          eq(plain, search_cells(exec, cells), "closing the start window ends its preview")
+          eq({}, dedicated_matches(exec, survivor), "survivor owns no dedicated matches")
+          if exec([[return vim.fn.getcmdtype()]]) == "/" then
+            finish_search_input(exec, channel, "<Esc>")
+          end
+          local new_win = exec([[vim.cmd.vsplit(); return vim.api.nvim_get_current_win()]])
+          eq({}, dedicated_matches(exec, new_win), "new window does not acquire old matches")
+          exec([[vim.api.nvim_win_set_cursor(0, { 2, 0 })]])
+          eq({ 3, 0 }, search_input_step(exec, channel, "/toukyou", "/", "toukyou").cursor,
+            "new search uses the new origin")
+        else
+          eq(preview, search_cells(exec, cells), "closing the other window preserves the start window's highlights")
+          eq({ 3, 0 }, search_input_step(exec, channel, "<C-g>", "/", "toukyou").cursor,
+            "the same preview can still move after closing the other window")
+        end
+      end)
+    end
   end
 end
 
@@ -3860,24 +4192,28 @@ end
 function tests.incsearch_conversion_failure_notifies_only_at_enter()
   for _, scenario in ipairs({ "missing-binary", "missing-dictionary", "rpc-error" }) do
     for _, direction in ipairs({ "/", "?" }) do
-      with_editor(function(exec, channel)
-        configure_incsearch(exec, { true, true, false }, { true, false, false }, scenario)
-        buffer(exec, { "toukyou", "東京", "開始", "東京", "toukyou" }, 3)
-        local target = direction == "/" and 5 or 1
-        eq(target, search_input_step(exec, channel, direction .. "toukyou", direction, "toukyou").cursor[1],
-          scenario .. ": native preview, not Japanese match")
-        assert(exec([[
-          return vim.iter(test_requests):any(function(event)
-            return event[1] == "request" and event[3] == "toukyou"
-          end)
-        ]]), scenario .. ": the eligible input did not attempt conversion")
-        eq({}, exec([[return test_notices]]), scenario .. ": no notice while typing")
-        finish_search_input(exec, channel, "<CR>")
-        assert(vim.wait(3000, function() return #exec([[return test_notices]]) > 0 end),
-          scenario .. ": Enter did not report conversion failure")
-        eq({ target, 0 }, exec([[return vim.api.nvim_win_get_cursor(0)]]), "fallback confirmed Original")
-        eq({ "toukyou", "toukyou", direction == "/" and 1 or 0 }, confirmed_pattern(exec), "saved Original")
-      end)
+      for _, standard in ipairs({ false, true }) do
+        with_editor(function(exec, channel)
+          configure_incsearch(exec, { true, true, false }, { standard, false, false }, scenario)
+          buffer(exec, { "toukyou", "東京", "開始", "東京", "toukyou" }, 3)
+          local target = direction == "/" and 5 or 1
+          eq(standard and target or 3,
+            search_input_step(exec, channel, direction .. "toukyou", direction, "toukyou").cursor[1],
+            scenario .. ": standard incsearch determines preview after conversion failure")
+          assert(exec([[
+            return vim.iter(test_requests):any(function(event)
+              return event[1] == "request" and event[3] == "toukyou"
+            end)
+          ]]), scenario .. ": the eligible input did not attempt conversion")
+          eq({}, dedicated_matches(exec, 0), scenario .. ": no dedicated matches after failure")
+          eq({}, exec([[return test_notices]]), scenario .. ": no notice while typing")
+          finish_search_input(exec, channel, "<CR>")
+          assert(vim.wait(3000, function() return #exec([[return test_notices]]) > 0 end),
+            scenario .. ": Enter did not report conversion failure")
+          eq({ target, 0 }, exec([[return vim.api.nvim_win_get_cursor(0)]]), "fallback confirmed Original")
+          eq({ "toukyou", "toukyou", direction == "/" and 1 or 0 }, confirmed_pattern(exec), "saved Original")
+        end)
+      end
     end
   end
 end
@@ -4115,6 +4451,10 @@ function tests.incsearch_selected_and_other_match_render_different_colors()
   with_editor(function(exec, channel, request)
     request(channel, "nvim_ui_attach", 80, 24, { ext_linegrid = true, rgb = true })
     configure_incsearch(exec, { true, true, false }, { false, false, false })
+    exec([[
+      vim.api.nvim_set_hl(0, "GodaMigemoIncSearch", { fg = 0xffffff, bg = 0x224466 })
+      vim.api.nvim_set_hl(0, "GodaMigemoSearch", { fg = 0xffffff, bg = 0x664422 })
+    ]])
     buffer(exec, { "開始", "東京", "間", "東京" }, 1)
     request(channel, "nvim_command", "redraw")
     local positions = exec([[return { vim.fn.screenpos(0, 2, 1), vim.fn.screenpos(0, 4, 1) }]])
@@ -4134,7 +4474,7 @@ function tests.incsearch_selected_and_other_match_render_different_colors()
       return not vim.deep_equal(actual[1], plain[1]) and not vim.deep_equal(actual[2], plain[2])
     end), "both matches must change color")
     local initial = colors()
-    assert(not vim.deep_equal(initial[1], initial[2]), "selected and other match must differ in RGB")
+    eq({ { 0xffffff, 0x224466 }, { 0xffffff, 0x664422 } }, initial, "selected and other use their configured colors")
     request(channel, "nvim_input", "<C-g>")
     assert(vim.wait(3000, function()
       return exec([[return vim.fn.line(".") == 4]])

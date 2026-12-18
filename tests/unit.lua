@@ -1,6 +1,24 @@
 vim.opt.runtimepath:prepend(vim.fn.getcwd())
 local parse = require("goda_migemo.input")
 
+local benchmark = dofile("tests/benchmark_incsearch_stats.lua")
+local samples = { { ms = 5 }, { ms = 1 }, { ms = 3 }, { ms = 2 }, { ms = 9, error = "invalid" } }
+local summary, count = benchmark.summarize(samples)
+assert(summary == nil and count == 4, "four valid measurements are insufficient")
+samples[#samples + 1] = { ms = 4 }
+assert(vim.deep_equal(benchmark.summarize(samples), { count = 5, min = 1, max = 5, median = 3 }))
+samples[#samples + 1] = { ms = 6 }
+assert(vim.deep_equal(benchmark.summarize(samples), { count = 6, min = 1, max = 6, median = 3.5 }))
+for _, case in ipairs({
+  { 10, 14, 1, 5, "improved" },
+  { 1, 5, 10, 14, "regressed" },
+  { 1, 5, 5, 9, "inconclusive" },
+  { 1, 9, 3, 7, "inconclusive" },
+  { 1, 5, 1, 5, "inconclusive" },
+}) do
+  assert(benchmark.compare({ min = case[1], max = case[2] }, { min = case[3], max = case[4] }) == case[5])
+end
+
 for _, case in ipairs({
   { "Toukyou", "Toukyou" },
   { "n", "n" },
