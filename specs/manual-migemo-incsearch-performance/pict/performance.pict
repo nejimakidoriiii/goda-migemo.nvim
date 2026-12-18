@@ -1,0 +1,11 @@
+# REQ-064 REQ-065 REQ-066 REQ-067 REQ-068 REQ-069 REQ-070 REQ-071
+# 密度は一致のある領域だけに適用する。不一致を除外しない。
+Lines: 10000, 100000, 1000000
+Distance: Near, Far, Absent
+Density: Sparse, Dense, NA
+Direction: Forward, Backward
+H: Off, On
+Operation: Edit, Move
+Expression: Simple, Migemo
+
+IF [Distance] = "Absent" THEN [Density] = "NA" ELSE [Density] <> "NA";

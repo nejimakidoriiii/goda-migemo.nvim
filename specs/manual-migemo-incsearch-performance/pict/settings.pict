@@ -1,0 +1,9 @@
+# REQ-004 REQ-005 REQ-006 REQ-007 REQ-037 REQ-038
+# 全128割当てが実現可能。I=Offも除外しない。
+I: Off, On
+H: Off, On
+W: Off, On
+NativeI: Off, On
+NativeH: Off, On
+NativeW: Off, On
+Direction: Forward, Backward
