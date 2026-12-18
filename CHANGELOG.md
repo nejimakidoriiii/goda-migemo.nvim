@@ -5,6 +5,14 @@
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-18
+
+### Changed
+
+- Migemo のインクリメンタル検索プレビューでは、入力のたびにバッファ内の一致箇所をすべて列挙せず、最寄りの一致箇所を検索するようにしました。
+- プレビュー中の強調表示を検索開始時のウィンドウに限定しました。同じバッファを表示している他のウィンドウには表示しません。
+- 一致箇所が重なる場合は、Neovim の `cpoptions` の `c` 設定に従って次の一致箇所を選ぶようにしました。
+
 ## [0.2.0] - 2026-12-18
 
 ### Added
@@ -23,6 +31,7 @@
 - `:GodaMigemoJump` で複数のウィンドウに表示された候補を検索し、ラベルのキーで移動できます。Migemo 変換の対象外の入力にはファジー照合を使います。
 - ジャンプの開始時に、レジスタの内容、カーソル位置の単語、前回の入力を検索語に指定できます。Lua からは `require("goda_migemo").jump()` で呼び出せます。
 
-[Unreleased]: https://github.com/nejimakidoriiii/goda-migemo.nvim/compare/v0.2.0...devel
+[Unreleased]: https://github.com/nejimakidoriiii/goda-migemo.nvim/compare/v0.2.1...devel
+[0.2.1]: https://github.com/nejimakidoriiii/goda-migemo.nvim/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/nejimakidoriiii/goda-migemo.nvim/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/nejimakidoriiii/goda-migemo.nvim/tree/v0.1.0
